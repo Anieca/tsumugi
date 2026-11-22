@@ -28,10 +28,24 @@
   <div class="wrap">
     <h2>リリースノート</h2>
     <p class="sub">版は Semantic Versioning に従います。1.0 までは、操作感や学習データの形式が変わることがあります。<br>
-    更新はインストールと同じコマンドをもう一度実行するだけです。版を選ぶなら <code>TSUMUGI_REF=v0.5.0</code> のように付けます。</p>
+    更新はインストールと同じコマンドをもう一度実行するだけです。版を選ぶなら <code>TSUMUGI_REF=v0.6.0</code> のように付けます。</p>
 
+    <article class="release" id="v0.6.0">
+      <div class="ver"><strong>0.6.0<span class="latest">最新</span></strong><time datetime="2026-11-22">2026 年 11 月 22 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.6.0">v0.6.0</a></div>
+      <div>
+        <h3>確定は、自分が押したときだけ</h3>
+        <p>候補を選んだあとに続けて打つと、それまでの変換がその場で確定していました。確定したあとは直せないので、Enter を押すまで確定しないようにしました。</p>
+        <ul>
+          <li><span class="kind chg">改善</span>候補を選んだあとに続けて打っても確定しません。選んだ変換は残したまま続きを打て、Enter でまとめて確定します。Backspace は残した変換を 1 字ずつ消し、Esc は 1 回目で続きの分、2 回目で全部を取り消します。</li>
+          <li><span class="kind chg">改善</span>候補選択中に番号キーで最後の文節を選んでも、確定しません。</li>
+          <li><span class="kind new">新機能</span>記号を全角で入れます (<code>(</code> →「（」、<code>:</code> →「：」など)。数字・<code>%</code>・<code>'</code>・<code>`</code> は半角のままです。</li>
+          <li><span class="kind chg">改善</span>数字や記号も、何も打っていないときから入力中にします。数字・記号だけの文節は Space で全角と半角を選べます (2026 ⇄ ２０２６)。</li>
+          <li><span class="kind chg">改善</span>Shift+← → で区切りを直した文節を学習します。次から同じ区切りで変換されます。</li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v0.5.0">
-      <div class="ver"><strong>0.5.0<span class="latest">最新</span></strong><time datetime="2026-11-16">2026 年 11 月 16 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.5.0">v0.5.0</a></div>
+      <div class="ver"><strong>0.5.0</strong><time datetime="2026-11-16">2026 年 11 月 16 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.5.0">v0.5.0</a></div>
       <div>
         <h3>打った文章を、この Mac の中に記録できるように</h3>
         <p>次に作りたい「文体の直し」(要らない言葉を削るなど) の材料を集めるための機能です。手元に残る文章は直し終えたものだけで、どう書き直したかは残りません。そこで、書いている途中の経過を記録できるようにしました。</p>
