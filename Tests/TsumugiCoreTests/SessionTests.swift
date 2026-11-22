@@ -51,7 +51,25 @@ final class SessionTests: XCTestCase {
         // 未入力のときのキーはアプリに渡す
         XCTAssertFalse(session.handle(.enter))
         XCTAssertFalse(session.handle(.tab))
-        XCTAssertFalse(session.handle(.char("1")))
+    }
+
+    func testDigitsAndSymbolsCompose() {
+        // 数字も入力中になり、既定は半角。Space 2 回で全角になる
+        type("2026")
+        XCTAssertTrue(session.view.isComposing)
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, "2026")
+        type("2026")
+        session.handle(.space)
+        session.handle(.space)
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, "２０２６")
+        // 全角にした記号は、Space 2 回で半角に戻せる
+        type("(")
+        session.handle(.space)
+        session.handle(.space)
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, "(")
     }
 
     func testPendingRomajiAndBackspace() {
@@ -150,6 +168,69 @@ final class SessionTests: XCTestCase {
         session.handle(.latin)
         session.handle(.enter)
         XCTAssertEqual(commits.last, "apple")
+    }
+
+    func testSegmentResizeIsLearned() {
+        // 「ここでは|着物を」を「ここで|履物を」に区切り直して確定すると、次からその区切りで変換される
+        type("kokodehakimonowonugu")
+        session.handle(.right)
+        session.handle(.shiftLeft)
+        XCTAssertEqual(session.view.segments.first, "ここで")
+        session.handle(.right)
+        for _ in 0..<3 { session.handle(.shiftRight) }
+        session.handle(.enter)
+        let resized = try! XCTUnwrap(commits.last)
+        XCTAssertEqual(resized, "ここで履物を脱ぐ")
+        clock += Session.redoWindow + 1
+        type("kokodehakimonowonugu")
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, resized)
+    }
+
+    func testFullWidthParentheses() {
+        type("(")
+        type("kakko")
+        type(")")
+        session.handle(.enter)
+        XCTAssertTrue(commits.first?.hasPrefix("（") == true && commits.first?.hasSuffix("）") == true, "\(commits)")
+    }
+
+    func testTypingAfterSelectionDoesNotCommit() {
+        // 候補を選んだあとに続けて打っても確定せず、Enter でまとめて確定する
+        type("kisya")
+        session.handle(.space)
+        session.handle(.space)
+        let chosen = try! XCTUnwrap(session.view.segments.first)
+        type("kokodesu")
+        XCTAssertTrue(commits.isEmpty)
+        XCTAssertTrue(session.view.markedText.hasPrefix(chosen))
+        session.handle(.enter)
+        XCTAssertEqual(commits.count, 1)
+        XCTAssertTrue(commits[0].hasPrefix(chosen))
+    }
+
+    func testHeldSelectionEditing() {
+        type("kisya")
+        session.handle(.space)
+        session.handle(.space)
+        let chosen = try! XCTUnwrap(session.view.segments.first)
+        // Esc 1 回目は続けて打った分だけ、Backspace は残した変換を 1 字ずつ消す
+        type("ko")
+        session.handle(.escape)
+        XCTAssertEqual(session.view.markedText, chosen)
+        session.handle(.backspace)
+        XCTAssertEqual(session.view.markedText, String(chosen.dropLast()))
+        session.handle(.escape)
+        XCTAssertFalse(session.view.isComposing)
+        XCTAssertTrue(commits.isEmpty)
+    }
+
+    func testNumberKeyOnLastSegmentDoesNotCommit() {
+        type("kisya")
+        session.handle(.space)
+        session.handle(.char("2"))
+        XCTAssertTrue(commits.isEmpty)
+        XCTAssertTrue(session.view.isComposing)
     }
 
     func testHistoryCompletionWithTab() {

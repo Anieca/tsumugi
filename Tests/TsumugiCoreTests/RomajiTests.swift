@@ -22,6 +22,9 @@ final class RomajiTests: XCTestCase {
         XCTAssertEqual(type("tyotto").kana, "ちょっと")
         XCTAssertEqual(type("fairu").kana, "ふぁいる")
         XCTAssertEqual(type("xtu").kana, "っ")
+        XCTAssertEqual(type("(kakko)").kana, "（かっこ）")
+        XCTAssertEqual(type("#:;@\"{}|\\").kana, "＃：；＠”｛｝｜＼")
+        XCTAssertEqual(type("50%").kana, "50%") // 数字と % は半角のまま
     }
 
     func testBackspaceReturnsStrayLetterToPending() {

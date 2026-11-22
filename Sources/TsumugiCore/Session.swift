@@ -78,6 +78,14 @@ public final class Session {
     private var ghost: Ghost?
     private var ghostSuppressed = false
 
+    /// 候補を選んだあとに続けて打ったとき、選んだ変換を確定せずに手前に残しておく文節。Enter でまとめて確定する。
+    private var held: [Segment] = []
+    /// held の中で表記を消して読みと合わなくなったか (そのときは言い回しとして覚えない)。
+    private var heldEdited = false
+    /// 候補選択に入る前の held (Esc で戻すため) と、segments の先頭のうち held から来た数。
+    private var heldBeforeSelecting: [Segment] = []
+    private var heldInSelection = 0
+
     private var segments: [Segment] = []
     private var explicit: [Bool] = []
     private var focus = 0
@@ -107,7 +115,7 @@ public final class Session {
         case .idle:
             break
         case .composing:
-            v.segments = live.map(\.surface)
+            v.segments = held.map(\.surface) + live.map(\.surface)
             let pending = mixedPlan?.pending ?? composer.pending
             if !pending.isEmpty { v.segments.append(pending) }
         case .selecting:
@@ -163,13 +171,7 @@ public final class Session {
             dismissGhost()
             return true
         case .char(let c):
-            // かなにならない数字や記号は、未入力のときはそのままアプリへ渡す
-            guard c.isLetter || RomajiTable.table[String(c)] != nil else {
-                dismissGhost()
-                leftContext = String((leftContext + String(c)).suffix(Self.contextWindow))
-                leftReading = ""
-                return false
-            }
+            // 数字や記号も、かなと同じく入力中にする (既定は半角のまま、Space で全角などに変えられる)
             ghost = nil
             ghostSuppressed = false
             syncContext(appending: "")
@@ -190,6 +192,11 @@ public final class Session {
             pinCycle = nil
             composer.input(c)
             refreshComposition()
+        case .backspace where composer.isEmpty && !held.isEmpty:
+            // 残しておいた変換は、確定した文字と同じように 1 字ずつ消す
+            held[held.count - 1].surface.removeLast()
+            if held[held.count - 1].surface.isEmpty { held.removeLast() } else { heldEdited = true }
+            refreshComposition()
         case .backspace:
             pinCycle = nil
             composer.backspace()
@@ -209,6 +216,8 @@ public final class Session {
                 ghostSuppressed = true
                 bumpGeneration()
             } else {
+                // 1 回目は打っている途中の分を、もう一度押すと残しておいた変換も取り消す
+                if composer.isEmpty { held = []; heldEdited = false }
                 composer.clear()
                 pins = []
                 pinCycle = nil
@@ -335,6 +344,7 @@ public final class Session {
         case .escape, .backspace:
             // 変換前の入力中の状態に戻る
             mode = .composing
+            held = heldBeforeSelecting
             refreshComposition()
         case .hiragana, .katakana, .latin:
             transliterate(key)
@@ -343,17 +353,16 @@ public final class Session {
                 let page = candidateIndex / 9 * 9
                 if page + d - 1 < candidates.count {
                     select(page + d - 1)
+                    // 最後の文節でも確定はしない (確定は Enter で)
                     if focus < segments.count - 1 {
                         focus += 1
                         loadCandidates()
-                    } else {
-                        commitSelection()
                     }
                 }
             } else {
-                // 文字を打ち始めたら、いまの変換を確定して次の入力へ
-                commitSelection()
-                return handleIdle(key)
+                // 文字を打ち始めたら、選んだ変換は確定せずに残し、そのあとに続けて入力する
+                holdSelection()
+                return handleComposing(key)
             }
         }
         return true
@@ -362,6 +371,14 @@ public final class Session {
     // MARK: 入力中 (ライブ変換)
 
     private func refreshComposition() {
+        if composer.isEmpty && !held.isEmpty {
+            mode = .composing
+            live = []
+            mixedPlan = nil
+            ghost = nil
+            bumpGeneration()
+            return
+        }
         if composer.isEmpty {
             mode = .idle
             live = []
@@ -433,7 +450,7 @@ public final class Session {
     private func scheduleNeural(reading: String, predict: Bool = true, plan: MixedPlan? = nil) {
         let gen = bumpGeneration()
         guard let neural, !reading.isEmpty || plan != nil else { return }
-        let context = leftContext
+        let context = String((leftContext + held.map(\.surface).joined()).suffix(Self.contextWindow))
         let habit = habitHint()
         let wantsPrediction = plan == nil && predict && predictionEnabled && !directInput && ghost == nil && !ghostSuppressed && composer.pending.isEmpty
         let unk = converter.dictionary.unknownId
@@ -532,9 +549,13 @@ public final class Session {
         bumpGeneration()
         ghost = nil
         mode = .selecting
-        segments = live
+        heldBeforeSelecting = held
+        heldInSelection = held.count
+        segments = held + live
+        held = []
         explicit = Array(repeating: false, count: segments.count)
-        focus = 0
+        // 残しておいた変換のあとの、いま打った分の先頭から選ぶ
+        focus = min(heldInSelection, segments.count - 1)
         loadCandidates()
     }
 
@@ -565,6 +586,11 @@ public final class Session {
             list.remove(at: i)
         }
         list.insert(current, at: 0)
+        // 数字・記号だけの文節は、全角と半角を 2 番目の候補に出す (2026 ⇄ ２０２６、（ ⇄ ()
+        if let other = Width.toggled(current.surface) {
+            list.removeAll { $0.surface == other }
+            list.insert(Segment(reading: current.reading, surface: other, lid: current.lid, rid: current.rid, cost: current.cost), at: 1)
+        }
         candidates = list
         candidateIndex = 0
     }
@@ -594,7 +620,8 @@ public final class Session {
         guard let first = converter.segmentCandidates(head, limit: 1).first else { return }
         let rest = tail.isEmpty ? [] : (converter.convert(tail, leftRid: first.rid).first?.segments ?? [])
         segments = Array(segments[..<focus]) + [first] + rest
-        explicit = Array(explicit[..<focus]) + Array(repeating: false, count: rest.count + 1)
+        // 区切りを直した文節は、選び直したものとして覚える (次から同じ区切りで変換されるように)
+        explicit = Array(explicit[..<focus]) + [true] + Array(repeating: false, count: rest.count)
         loadCandidates()
     }
 
@@ -619,9 +646,33 @@ public final class Session {
     }
 
     private func commitSelection() {
+        learnSelection()
+        let latin = segments.contains(where: Self.isLatin)
+        commit(text: segments.map(\.surface).joined(), reading: latin || heldEdited ? nil : segments.map(\.reading).joined())
+    }
+
+    /// 選んだ変換を確定せずに残し、入力中に戻る。
+    private func holdSelection() {
+        learnSelection()
+        held = segments
+        segments = []
+        candidates = []
+        composer.clear()
+        mixedPlan = nil
+        pins = []
+        pinCycle = nil
+        live = []
+        ghost = nil
+        ghostSuppressed = false
+        mode = .composing
+    }
+
+    /// 選び直した変換を覚える。同じ文節を二度覚えないよう、覚えたものは選び直していない扱いに戻す。
+    private func learnSelection() {
         undoHastyChoices(segments)
         let now = userModel.now()
-        learnLatin(segments)
+        learnLatin(Array(segments.dropFirst(heldInSelection)))
+        heldInSelection = 0
         for (i, seg) in segments.enumerated() where explicit[i] {
             if Self.isLatin(seg) {
                 // 英字にされたのをかなに直した: その語は英字にしにくくする
@@ -632,8 +683,7 @@ public final class Session {
             userModel.learnChoice(reading: seg.reading, surface: seg.surface, lid: seg.lid, rid: seg.rid, cost: seg.cost, topCost: top)
             recentChoices.append((seg.reading, seg.surface, now))
         }
-        let latin = segments.contains(where: Self.isLatin)
-        commit(text: segments.map(\.surface).joined(), reading: latin ? nil : segments.map(\.reading).joined())
+        explicit = Array(repeating: false, count: segments.count)
     }
 
     /// 選んで覚えた変換を、この秒数のうちに同じ読みで別の表記に直したら、選び間違いとして忘れる。
@@ -659,6 +709,13 @@ public final class Session {
 
     /// - Parameter reading: nil なら、言い回しや書き癖としては覚えない (英字まじりの確定)。
     private func commit(text: String, reading: String?) {
+        // 残しておいた変換も一緒に確定する
+        let heldLatin = held.contains(where: Self.isLatin)
+        let reading = heldEdited || heldLatin ? nil : reading.map { held.map(\.reading).joined() + $0 }
+        let text = held.map(\.surface).joined() + text
+        held = []
+        heldEdited = false
+        heldBeforeSelecting = []
         let gen = bumpGeneration()
         composer.clear()
         mixedPlan = nil
@@ -794,5 +851,37 @@ private final class ResultBox {
     func markTimedOut() {
         lock.lock(); defer { lock.unlock() }
         timeout = true
+    }
+}
+
+/// 数字・記号の全角と半角。
+enum Width {
+    /// ローマ字の表で全角にしている記号のうち、全角形 (U+FF01〜) でないもの。
+    private static let specials: [Character: Character] = [
+        "、": ",", "。": ".", "・": "/", "「": "[", "」": "]", "〜": "~", "ー": "-", "”": "\"",
+    ]
+    private static let specialsBack = Dictionary(uniqueKeysWithValues: specials.map { ($1, $0) })
+
+    static func toHalf(_ c: Character) -> Character? {
+        if let h = specials[c] { return h }
+        guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value, (0xFF01...0xFF5E).contains(v) else { return nil }
+        return Character(Unicode.Scalar(v - 0xFEE0)!)
+    }
+
+    static func toFull(_ c: Character) -> Character? {
+        guard let a = c.asciiValue, (0x21...0x7E).contains(a) else { return nil }
+        if !c.isNumber, let f = specialsBack[c], c != "-" { return f }
+        return Character(Unicode.Scalar(UInt32(a) + 0xFEE0)!)
+    }
+
+    /// 数字・記号だけからなる文字列の、全角 ⇄ 半角を入れ替えたもの。かな・漢字・英字を含むなら nil。
+    static func toggled(_ s: String) -> String? {
+        guard !s.isEmpty, !s.contains(where: { $0.isLetter && $0.isASCII }) else { return nil }
+        if s.allSatisfy({ toFull($0) != nil }) { return String(s.compactMap(toFull)) }
+        if s.allSatisfy({ toHalf($0) != nil }) {
+            let half = String(s.compactMap(toHalf))
+            return half.contains(where: { $0.isLetter }) ? nil : half
+        }
+        return nil
     }
 }
