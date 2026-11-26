@@ -73,7 +73,9 @@ public final class GrammarChecker {
         let s = Array(chars[start..<end])
         let left = String(chars[..<start].suffix(100))
         let tokens = scorer.tokens(text: String(s), leftContext: left, alternatives: 4)
-        guard !tokens.isEmpty, tokens.map(\.text).joined() == String(s) else { return [] }
+        // zenz は半角の空白を全角にしてから読む。文字数は変わらないので、空白をそろえて比べる
+        func spaces(_ t: String) -> String { t.replacingOccurrences(of: "\u{3000}", with: " ") }
+        guard !tokens.isEmpty, spaces(tokens.map(\.text).joined()) == spaces(String(s)) else { return [] }
         let base = tokens.reduce(Float(0)) { $0 + log(max($1.probability, 1e-30)) }
 
         // トークンの文字位置
