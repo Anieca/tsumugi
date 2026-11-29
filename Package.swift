@@ -34,7 +34,10 @@ let package = Package(
         .target(name: "TsumugiUI", dependencies: ["TsumugiCore", "TsumugiLLM"]),
         .executableTarget(name: "TsumugiIME", dependencies: ["TsumugiCore", "TsumugiLLM", "TsumugiUI"]),
         .executableTarget(name: "TsumugiPlayground", dependencies: ["TsumugiCore", "TsumugiLLM", "TsumugiUI"]),
-        .executableTarget(name: "tsumugi-cli", dependencies: ["TsumugiCore", "TsumugiLLM"]),
+        // 試作: 誤字検出モデル (Core ML) とそのトークナイザ。計測用の tsumugi-cli だけが使い、入力メソッドには入れない
+        .target(name: "TsumugiTypo", dependencies: ["TsumugiCore"]),
+        .executableTarget(name: "tsumugi-cli", dependencies: ["TsumugiCore", "TsumugiLLM", "TsumugiTypo"]),
         .testTarget(name: "TsumugiCoreTests", dependencies: ["TsumugiCore"]),
+        .testTarget(name: "TsumugiTypoTests", dependencies: ["TsumugiTypo"]),
     ]
 )

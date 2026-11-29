@@ -1,5 +1,5 @@
 import XCTest
-@testable import TsumugiCore
+@testable import TsumugiTypo
 
 final class UnigramTokenizerTests: XCTestCase {
     private func tokenizer(_ vocab: [(String, Double)]) throws -> UnigramTokenizer {

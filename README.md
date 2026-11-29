@@ -104,6 +104,7 @@ TSUMUGI_EVAL_LEARN=1 .build/release/tsumugi-cli eval Tools/eval/corpus-habit.tsv
 |---|---|
 | `Sources/TsumugiCore` | ローマ字、辞書、変換、学習、入力セッション、読み直し (UI 非依存) |
 | `Sources/TsumugiLLM` | llama.cpp で zenz を動かす |
+| `Sources/TsumugiTypo` | (試作) 誤字検出モデルを Core ML で動かす。計測用の `tsumugi-cli` だけが使い、入力メソッドには入らない |
 | `Sources/TsumugiUI` | 候補リストと先読み・直しのピル、キー対応 |
 | `Sources/TsumugiIME` | InputMethodKit の入力メソッド本体 |
 | `Sources/TsumugiPlayground` | 登録なしで試せるウインドウ |

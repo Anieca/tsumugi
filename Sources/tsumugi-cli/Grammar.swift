@@ -1,6 +1,7 @@
 import Foundation
 import TsumugiCore
 import TsumugiLLM
+import TsumugiTypo
 
 /// 文法の見直しの計測。
 enum GrammarEval {

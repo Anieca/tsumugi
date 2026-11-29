@@ -1,6 +1,7 @@
 import Foundation
 import TsumugiCore
 import TsumugiLLM
+import TsumugiTypo
 
 // 開発用 CLI。変換エンジンと LLM を端末から試す。
 //   tsumugi-cli convert <読み>...        辞書だけで変換 (上位 5 件)
