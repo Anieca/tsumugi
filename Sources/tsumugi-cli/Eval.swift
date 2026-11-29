@@ -14,6 +14,10 @@ struct PredictionEval {
         var shown = 0, accepted = 0, wrong = 0, wrongSurface = 0, small = 0
         var idleShown = 0, idleAccepted = 0
         var acceptedKana = 0
+        /// 読み違いの先読みのうち、頭の正しい部分だけでも minGain 打鍵以上省けたもの。
+        var wrongUsefulHead = 0
+        /// 先読みを見る機会 (打鍵のたび・確定直後) と、そのうち何も出ていなかった回数。
+        var looks = 0, blank = 0
         var misconverted = 0, chunks = 0
         var worstMs = 0.0, totalMs = 0.0, strokes = 0
 
@@ -22,6 +26,7 @@ struct PredictionEval {
             shown += o.shown; accepted += o.accepted; wrong += o.wrong; wrongSurface += o.wrongSurface; small += o.small
             idleShown += o.idleShown; idleAccepted += o.idleAccepted
             acceptedKana += o.acceptedKana
+            wrongUsefulHead += o.wrongUsefulHead; looks += o.looks; blank += o.blank
             misconverted += o.misconverted; chunks += o.chunks
             worstMs = max(worstMs, o.worstMs); totalMs += o.totalMs; strokes += o.strokes
         }
@@ -29,9 +34,10 @@ struct PredictionEval {
         var line: String {
             let saved = baseKeys == 0 ? 0 : 100 * Double(baseKeys - keys) / Double(baseKeys)
             let precision = shown == 0 ? 0 : 100 * Double(shown - wrong - wrongSurface) / Double(shown)
-            return String(format: "打鍵 %4d → %4d (%5.1f%% 減)  提案 %3d 件: 採用 %3d / 小さい %2d / 読み違い %2d / 表記違い %2d (的中 %3.0f%%)  確定直後 %d/%d  誤変換 %d/%d  %.0fms/鍵 (最悪 %.0f)",
-                          baseKeys, keys, saved, shown, accepted, small, wrong, wrongSurface, precision,
-                          idleAccepted, idleShown, misconverted, chunks, strokes == 0 ? 0 : totalMs / Double(strokes), worstMs)
+            let blankRate = looks == 0 ? 0 : 100 * Double(blank) / Double(looks)
+            return String(format: "打鍵 %4d → %4d (%5.1f%% 減)  提案 %3d 件: 採用 %3d / 小さい %2d / 読み違い %2d (頭は使える %2d) / 表記違い %2d (的中 %3.0f%%)  空振り %3.0f%%  確定直後 %d/%d  誤変換 %d/%d  %.0fms/鍵 (最悪 %.0f)",
+                          baseKeys, keys, saved, shown, accepted, small, wrong, wrongUsefulHead, wrongSurface, precision,
+                          blankRate, idleAccepted, idleShown, misconverted, chunks, strokes == 0 ? 0 : totalMs / Double(strokes), worstMs)
         }
     }
 
@@ -86,7 +92,8 @@ struct PredictionEval {
 
         /// いま出ている先読みを見て、正しければ受け入れる。受け入れたら true。
         func consider(typedKeys: Int, remainingKeys: () -> Int, idle: Bool) -> Bool {
-            guard let g = session.view.ghost else { lastGhost = nil; return false }
+            t.looks += 1
+            guard let g = session.view.ghost else { t.blank += 1; lastGhost = nil; return false }
             let isNew = g != lastGhost
             lastGhost = g
             let gr = Array(g.reading), gs = Array(g.text)
@@ -97,7 +104,13 @@ struct PredictionEval {
             if isNew {
                 t.shown += 1
                 if idle { t.idleShown += 1 }
-                if !readingOK { t.wrong += 1 } else if !surfaceOK { t.wrongSurface += 1 } else if gain < minGain { t.small += 1 }
+                if !readingOK {
+                    t.wrong += 1
+                    // 正しい読みと一致する頭の長さ。そこまでを Tab で受け入れられたら省けた打鍵数
+                    var head = 0
+                    while head < gr.count, r + head < reading.count, gr[head] == reading[r + head] { head += 1 }
+                    if Romaji.keys(for: String(gr[..<head])).count - typedKeys - 1 >= minGain { t.wrongUsefulHead += 1 }
+                } else if !surfaceOK { t.wrongSurface += 1 } else if gain < minGain { t.small += 1 }
                 if verbose {
                     let mark = !readingOK ? "✗" : !surfaceOK ? "△" : gain < minGain ? "・" : "○"
                     print("    \(mark) \(String(surface[..<s]).suffix(12))｜\(g.text)  (\(g.source), +\(gain))")

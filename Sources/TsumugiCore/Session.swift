@@ -60,6 +60,12 @@ public final class Session {
     /// 入力先のカーソルより前にある文章 (取れないアプリでは nil)。
     /// あれば自分が確定した文字列の代わりに、これを LLM の左文脈にする。端末の外には出さず、保存もしない。
     public var contextProvider: (() -> String?)?
+    /// 英数字と日本語のあいだの空白 (「3 件」「Tab で」) を、変換の表記に含めて出す。確定前から見え、確定はそのとおりに入る。
+    /// 空けたくないときは、候補の 2 番目の「空けない形」を選ぶ。
+    public var autoSpacing = false
+    /// 入力先の、未確定文字列の直前の文章 (末尾 2 文字あれば足りる)。先頭に空白が要るかを決める。
+    /// nil なら、自分が確定した文字列で代える。
+    public var tailProvider: (() -> String)?
     /// テスト用: LLM の処理を呼び出し元スレッドで同期実行する。
     public var runsNeuralInline = false
 
@@ -90,6 +96,15 @@ public final class Session {
     private var explicit: [Bool] = []
     private var focus = 0
     private var candidates: [Segment] = []
+    /// 候補のうち、打ったとおりの英字で入力全体を置き換えるもの (F10 と同じ) の位置。
+    private var wholeRawIndex: Int?
+    /// いま確定する英単語のうち、自分で英字と示さず、切り分けで英字になったもの (小文字)。
+    private var autoLatin: [String] = []
+    /// 直前の確定に入っていた、切り分けで英字になった語と、確定した文章の末尾からその語の終わりまでの字数。
+    /// 確定してすぐ Backspace でその語まで消したら、英字にしたのが誤りだったとみなして語彙から外す。
+    private var erasable: (words: [(lower: String, fromEnd: Int)], at: Double, deleted: Int)?
+    /// 確定から、または前の Backspace からこの秒数のうちに消したときだけ、英字の誤りとみなす。
+    static let latinEraseWindow = 5.0
     private var candidateIndex = 0
 
     private var leftContext = ""
@@ -115,13 +130,19 @@ public final class Session {
         case .idle:
             break
         case .composing:
-            v.segments = held.map(\.surface) + live.map(\.surface)
+            v.segments = spaced(held + live)
             let pending = mixedPlan?.pending ?? composer.pending
             if !pending.isEmpty { v.segments.append(pending) }
         case .selecting:
-            v.segments = segments.map(\.surface)
+            v.segments = spaced(segments)
             v.focus = focus
-            v.candidates = candidates.map(\.surface)
+            v.candidates = candidates.map { c -> String in
+                var segs = segments
+                segs[focus] = c
+                let shown = spaced(segs)[focus]
+                // 先頭の空白は候補の一覧では見えないので、印にして出す
+                return shown.hasPrefix(" ") ? "␣" + shown.dropFirst() : shown
+            }
             v.candidateIndex = candidateIndex
         }
         v.ghost = ghost
@@ -129,6 +150,40 @@ public final class Session {
     }
 
     public var isComposing: Bool { mode != .idle }
+
+    // MARK: 空白
+
+    /// 未確定文字列の直前の文章。
+    private var tail: String { tailProvider?() ?? String(leftContext.suffix(2)) }
+
+    /// 文節ごとの表記に、英数字と日本語のあいだの空白を入れたもの。空白は、そのあとに続く文字の文節の側に付ける。
+    /// 確定のときもこれをつないで入れる (見たとおりに入る)。
+    func spaced(_ segs: [Segment]) -> [String] {
+        let surfaces = segs.map(\.surface)
+        guard autoSpacing, !segs.isEmpty else { return surfaces }
+        let joined = Array(surfaces.joined())
+        let filled = Spacing.spaced(String(joined))
+        var owner: [Int] = []
+        for (i, s) in surfaces.enumerated() { owner += Array(repeating: i, count: s.count) }
+        var out = Array(repeating: "", count: segs.count)
+        var k = 0
+        var space = false
+        for c in filled {
+            // 補った空白 (元の文字列のその位置は空白ではない)
+            if c == " ", k < joined.count, joined[k] != " " { space = true; continue }
+            guard k < joined.count else { break }
+            let i = owner[k]
+            if space, !segs[i].unspaced { out[i].append(" ") }
+            space = false
+            out[i].append(c)
+            k += 1
+        }
+        if let first = out.first(where: { !$0.isEmpty }), let i = out.firstIndex(of: first), !segs[i].unspaced,
+           Spacing.needsSpace(after: tail, before: first, betweenWords: true) {
+            out[i] = " " + out[i]
+        }
+        return out
+    }
 
     /// 英字入力モード (英数キー)。入力中に切り替えても確定せず、以降の打鍵を半角のまま足す。
     /// 何も入力していないときは、打鍵はアプリへそのまま渡す。
@@ -164,7 +219,7 @@ public final class Session {
         switch key {
         case .tab:
             guard let g = ghost else { return false }
-            commit(text: g.text, reading: g.reading)
+            commit(ghost: g)
             return true
         case .escape:
             guard ghost != nil else { return false }
@@ -172,6 +227,7 @@ public final class Session {
             return true
         case .char(let c):
             // 数字や記号も、かなと同じく入力中にする (既定は半角のまま、Space で全角などに変えられる)
+            erasable = nil
             ghost = nil
             ghostSuppressed = false
             syncContext(appending: "")
@@ -181,9 +237,22 @@ public final class Session {
             return true
         default:
             dismissGhost()
+            if key == .backspace { eraseCommitted() } else { erasable = nil }
             if key == .enter || key == .backspace { leftContext = ""; leftReading = ""; lastCommit = nil }
             return false
         }
+    }
+
+    /// 確定した直後に、入力先で Backspace を押した (アプリが 1 字消す)。英字にされた語まで消したら、その語を英字にしにくくする。
+    private func eraseCommitted() {
+        guard var e = erasable else { return }
+        let now = userModel.now()
+        guard now - e.at <= Self.latinEraseWindow else { erasable = nil; return }
+        e.deleted += 1
+        e.at = now
+        for w in e.words where e.deleted > w.fromEnd { mixed?.lexicon.reject(w.lower) }
+        e.words.removeAll { e.deleted > $0.fromEnd }
+        erasable = e.words.isEmpty ? nil : e
     }
 
     private func handleComposing(_ key: Key) -> Bool {
@@ -207,9 +276,9 @@ public final class Session {
             finalizeLive()
             undoHastyChoices(live)
             learnLatin(live)
-            commit(text: live.map(\.surface).joined(), reading: commitReading(live))
+            commit(live, reading: commitReading(live))
         case .tab:
-            if let g = ghost { commit(text: g.text, reading: g.reading) }
+            if let g = ghost { commit(ghost: g) }
         case .escape:
             if ghost != nil {
                 ghost = nil
@@ -278,7 +347,9 @@ public final class Session {
     }
 
     private static func isLatin(_ seg: Segment) -> Bool {
-        !seg.reading.isEmpty && seg.reading.allSatisfy { $0.isASCII && ($0.isLetter || $0 == "'") }
+        // 英単語と、_ でつながった識別子 (is_editable)
+        !seg.reading.isEmpty && seg.reading.contains(where: \.isLetter)
+            && seg.reading.allSatisfy { $0.isASCII && ($0.isLetter || $0 == "'" || $0 == "_" || ($0.isNumber && seg.reading.contains("_"))) }
     }
 
     /// 確定した英単語を語彙に入れる。自分で英字だと示した語 (大文字・英数キー) は、すぐ使えるようにする。
@@ -295,6 +366,7 @@ public final class Session {
             }
             let explicit = pinned || seg.reading.contains(where: \.isUppercase)
             mixed.lexicon.learn(seg.surface, weight: explicit ? 2 : 1)
+            if !explicit { autoLatin.append(seg.surface.lowercased()) }
         }
     }
 
@@ -579,6 +651,8 @@ public final class Session {
             }
             candidates = list
             candidateIndex = 0
+            addSpacingVariant()
+            addWholeRaw()
             return
         }
         var list = converter.segmentCandidates(current.reading)
@@ -586,13 +660,43 @@ public final class Session {
             list.remove(at: i)
         }
         list.insert(current, at: 0)
-        // 数字・記号だけの文節は、全角と半角を 2 番目の候補に出す (2026 ⇄ ２０２６、（ ⇄ ()
-        if let other = Width.toggled(current.surface) {
+        // 数字・記号だけの文節は、全角と半角を 2 番目の候補に出す (2026 ⇄ ２０２６、（ ⇄ ()。
+        // 英数字に隣り合う記号を含む文節は、その記号を半角にした形を出す (3。14 → 3.14)
+        if let other = Width.toggled(current.surface) ?? Width.halvedNearAlnum(current.surface) {
             list.removeAll { $0.surface == other }
             list.insert(Segment(reading: current.reading, surface: other, lid: current.lid, rid: current.rid, cost: current.cost), at: 1)
         }
         candidates = list
         candidateIndex = 0
+        addSpacingVariant()
+        addWholeRaw()
+    }
+
+    /// 英字・数字・記号を打った入力では、打ったとおりの英字 (F10 と同じもの) を、いま打った分の先頭の文節の最後の候補に出す。
+    /// 英字とかなの切り分けや記号の扱いを外したときに、候補から戻せるように。
+    private func addWholeRaw() {
+        wholeRawIndex = nil
+        let raw = composer.raw
+        guard focus == heldInSelection, focus < segments.count, !raw.isEmpty,
+              raw.contains(where: { !($0.isASCII && $0.isLetter && $0.isLowercase) }) || segments[focus...].contains(where: Self.isLatin)
+        else { return }
+        let own = segments[focus...]
+        guard own.map(\.surface).joined() != raw, !candidates.contains(where: { $0.surface == raw && own.count == 1 }) else { return }
+        let unk = converter.dictionary.unknownId
+        candidates.append(Segment(reading: own.map(\.reading).joined(), surface: raw, lid: unk, rid: unk, cost: 6000))
+        wholeRawIndex = candidates.count - 1
+    }
+
+    /// いまの文節に空白が入るなら、空けない形 (空けないものを選んでいたなら空ける形) を 2 番目の候補に出す。
+    private func addSpacingVariant() {
+        guard autoSpacing, let current = candidates.first else { return }
+        var other = current
+        other.unspaced.toggle()
+        var a = segments, b = segments
+        a[focus] = current
+        b[focus] = other
+        guard spaced(a)[focus] != spaced(b)[focus] else { return }
+        candidates.insert(other, at: min(1, candidates.count))
     }
 
     private func moveCandidate(_ delta: Int) {
@@ -601,10 +705,20 @@ public final class Session {
     }
 
     private func select(_ index: Int) {
+        if index == wholeRawIndex {
+            // 入力全体を打ったとおりの英字 1 つにまとめる
+            segments = Array(segments[..<focus]) + [candidates[index]]
+            explicit = Array(explicit[..<focus]) + [false]
+            loadCandidates()
+            return
+        }
         candidateIndex = index
         if segments[focus].surface != candidates[index].surface {
             segments[focus] = candidates[index]
             explicit[focus] = true
+        } else {
+            // 空白の有無だけが違う候補: 変換を選び直したことにはしない
+            segments[focus].unspaced = candidates[index].unspaced
         }
     }
 
@@ -648,7 +762,7 @@ public final class Session {
     private func commitSelection() {
         learnSelection()
         let latin = segments.contains(where: Self.isLatin)
-        commit(text: segments.map(\.surface).joined(), reading: latin || heldEdited ? nil : segments.map(\.reading).joined())
+        commit(segments, reading: latin || heldEdited ? nil : segments.map(\.reading).joined())
     }
 
     /// 選んだ変換を確定せずに残し、入力中に戻る。
@@ -657,6 +771,7 @@ public final class Session {
         held = segments
         segments = []
         candidates = []
+        wholeRawIndex = nil
         composer.clear()
         mixedPlan = nil
         pins = []
@@ -707,12 +822,33 @@ public final class Session {
 
     // MARK: 確定
 
+    private func commit(ghost g: Ghost) {
+        let unk = converter.dictionary.unknownId
+        commit([Segment(reading: g.reading, surface: g.text, lid: unk, rid: unk, cost: 0)], reading: g.reading)
+    }
+
     /// - Parameter reading: nil なら、言い回しや書き癖としては覚えない (英字まじりの確定)。
-    private func commit(text: String, reading: String?) {
+    private func commit(_ parts: [Segment], reading: String?) {
         // 残しておいた変換も一緒に確定する
         let heldLatin = held.contains(where: Self.isLatin)
         let reading = heldEdited || heldLatin ? nil : reading.map { held.map(\.reading).joined() + $0 }
-        let text = held.map(\.surface).joined() + text
+        let all = held + parts
+        // 学習には空白を入れない表記を、入力先には見せていたとおりの表記を使う
+        let text = all.map(\.surface).joined()
+        let pieces = spaced(all)
+        let shown = pieces.joined()
+        erasable = nil
+        if !autoLatin.isEmpty {
+            var words: [(String, Int)] = []
+            var end = 0
+            for (seg, piece) in zip(all, pieces) {
+                end += piece.count
+                let lower = seg.surface.lowercased()
+                if Self.isLatin(seg), autoLatin.contains(lower) { words.append((lower, shown.count - end)) }
+            }
+            if !words.isEmpty { erasable = (words, userModel.now(), 0) }
+            autoLatin = []
+        }
         held = []
         heldEdited = false
         heldBeforeSelecting = []
@@ -725,10 +861,11 @@ public final class Session {
         live = []
         segments = []
         candidates = []
+        wholeRawIndex = nil
         ghostSuppressed = false
         ghost = nil
         guard !text.isEmpty else { return }
-        onCommit?(text)
+        onCommit?(shown)
         let now = userModel.now()
         let previous = lastCommit.flatMap { now - $0.time < 30 ? $0.text : nil }
         if let reading {
@@ -739,7 +876,7 @@ public final class Session {
             leftReading = ""
         }
         lastCommit = (text, now)
-        syncContext(appending: text)
+        syncContext(appending: shown)
 
         // 続けて入力しそうな句を先読みする
         guard predictionEnabled else { return }
@@ -811,7 +948,7 @@ public final class Session {
         case .composing:
             finalizeLive()
             learnLatin(live)
-            commit(text: live.map(\.surface).joined(), reading: commitReading(live))
+            commit(live, reading: commitReading(live))
         case .selecting:
             commitSelection()
         }
@@ -820,6 +957,7 @@ public final class Session {
 
     /// 文脈を忘れる (入力先が変わったとき)。
     public func resetContext() {
+        erasable = nil
         leftContext = ""
         leftReading = ""
         lastCommit = nil
@@ -872,6 +1010,17 @@ enum Width {
         guard let a = c.asciiValue, (0x21...0x7E).contains(a) else { return nil }
         if !c.isNumber, let f = specialsBack[c], c != "-" { return f }
         return Character(Unicode.Scalar(UInt32(a) + 0xFEE0)!)
+    }
+
+    /// 英数字に隣り合う全角の記号・句読点を半角にしたもの (3。14 → 3.14、v1。2 → v1.2)。変わらなければ nil。
+    static func halvedNearAlnum(_ s: String) -> String? {
+        let chars = Array(s)
+        func alnum(_ i: Int) -> Bool { i >= 0 && i < chars.count && chars[i].isASCII && (chars[i].isLetter || chars[i].isNumber) }
+        var out = chars
+        for (i, c) in chars.enumerated() where !c.isLetter && !c.isNumber && (alnum(i - 1) || alnum(i + 1)) {
+            if let h = toHalf(c) { out[i] = h }
+        }
+        return out == chars ? nil : String(out)
     }
 
     /// 数字・記号だけからなる文字列の、全角 ⇄ 半角を入れ替えたもの。かな・漢字・英字を含むなら nil。

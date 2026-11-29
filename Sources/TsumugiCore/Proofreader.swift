@@ -69,6 +69,33 @@ extension Correction {
         let all = borrowed + fixed
         return CorrectionEdit(extend: need, ranged: String(all.dropLast(2)), plain: String(all.suffix(2)))
     }
+
+    /// 直すと書き換わる、元の文章の中の範囲 (文字の位置)。tail は文章の末尾と一致している前提。
+    func changedRange(in text: String) -> Range<Int>? {
+        let t = Array(tail), f = Array(fixedTail)
+        let start = text.count - t.count
+        guard start >= 0 else { return nil }
+        var p = 0
+        while p < t.count, p < f.count, t[p] == f[p] { p += 1 }
+        var q = 0
+        while q < t.count - p, q < f.count - p, t[t.count - 1 - q] == f[f.count - 1 - q] { q += 1 }
+        return (start + p)..<max(start + p, text.count - q)
+    }
+
+    /// 書き換わる範囲が、文章の中のどれかの語 (自分で選んで覚えさせた語) にかかるか。
+    public func touches(_ terms: Set<String>, in text: String) -> Bool {
+        guard !terms.isEmpty, let changed = changedRange(in: text) else { return false }
+        let chars = Array(text)
+        for term in terms {
+            let w = Array(term)
+            guard w.count >= 2, w.count <= chars.count else { continue }
+            for i in 0...(chars.count - w.count) where chars[i] == w[0] && Array(chars[i..<(i + w.count)]) == w {
+                // 空の範囲 (文字を足すだけの直し) は、語の内側に足すときだけかかるとみなす
+                if changed.isEmpty ? (i < changed.lowerBound && changed.lowerBound < i + w.count) : changed.overlaps(i..<(i + w.count)) { return true }
+            }
+        }
+        return false
+    }
 }
 
 /// 確定した文を、文全体の読みでもう一度変換し直し、そのほうがはっきり確からしい箇所を直しとして挙げる。
@@ -110,10 +137,11 @@ public final class Proofreader {
     /// カーソルより前の文章のうち、最後の文を読み直す。
     /// - Parameter ignoring: 提案しない直しの鍵 (`Correction.key`)。
     /// - Returns: いちばん確からしい直し。なければ nil。
-    public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [],
+    /// - Parameter keeping: 自分で選んで覚えさせた語。そこを書き換える直しは出さない (業務の用語を一般の語に直さない)。
+    public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [], keeping: Set<String> = [],
                       isCancelled: () -> Bool = { false }) -> Correction? {
         candidates(text, startsMidway: startsMidway, isCancelled: isCancelled)
-            .filter { $0.gain >= minimumGain && $0.textGain >= minimumTextGain && !ignoring.contains($0.key) }
+            .filter { $0.gain >= minimumGain && $0.textGain >= minimumTextGain && !ignoring.contains($0.key) && !$0.touches(keeping, in: text) }
             .max { $0.gain < $1.gain }
     }
 

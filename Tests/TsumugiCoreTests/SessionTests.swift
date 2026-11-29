@@ -53,6 +53,43 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(session.handle(.tab))
     }
 
+    func testSpacingIsPartOfConversion() {
+        session.autoSpacing = true
+        // 未確定のときから空白が見え、確定はそのとおりに入る
+        type("3kennkakuninnsimasita")
+        XCTAssertEqual(session.view.markedText, "3 件確認しました")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["3 件確認しました"])
+        // 覚える言い回しには空白を入れない
+        XCTAssertEqual(user.completePhrase(readingPrefix: "3けんか")?.surface, "3件確認しました")
+    }
+
+    func testUnspacedFormIsSecondCandidate() {
+        session.autoSpacing = true
+        type("3kenn")
+        session.handle(.space)   // 候補を開く
+        XCTAssertEqual(Array(session.view.candidates.prefix(2)), ["3 件", "3件"])
+        session.handle(.space)   // 空けない形
+        XCTAssertEqual(session.view.markedText, "3件")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["3件"])
+        // 空白の有無だけの違いは、変換を選び直したことにしない
+        XCTAssertTrue(user.learnedWords(reading: "3けん").isEmpty)
+    }
+
+    func testLeadingSpaceFollowsTextBeforeCursor() {
+        session.autoSpacing = true
+        session.tailProvider = { "OK" }
+        type("desu")
+        XCTAssertEqual(session.view.markedText, " です")
+        session.tailProvider = { "OK " }
+        XCTAssertEqual(session.view.markedText, "です")
+        // 空白を入れない設定なら、今までどおり何も足さない
+        session.tailProvider = { "OK" }
+        session.autoSpacing = false
+        XCTAssertEqual(session.view.markedText, "です")
+    }
+
     func testDigitsAndSymbolsCompose() {
         // 数字も入力中になり、既定は半角。Space 2 回で全角になる
         type("2026")
@@ -407,6 +444,42 @@ final class SessionTests: XCTestCase {
         session.setDirectInput(false)
         type("a")
         XCTAssertEqual(session.view.markedText, "あ")
+    }
+
+    func testDecimalsStayHalfWidth() {
+        type("3.14")
+        XCTAssertEqual(session.view.markedText, "3.14")
+        session.handle(.enter)
+        type("1,000.5")
+        session.handle(.enter)
+        // 数字のあとでも、続かなければ句読点のまま
+        type("300desu.")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["3.14", "1,000.5", "300です。"])
+    }
+
+    func testHalfWidthSymbolCandidate() {
+        // 英数字に隣り合う記号を半角にした形が、2 番目の候補に出る
+        XCTAssertEqual(Width.halvedNearAlnum("3。14 です"), "3.14 です")
+        XCTAssertEqual(Width.halvedNearAlnum("v1。2"), "v1.2")
+        XCTAssertNil(Width.halvedNearAlnum("です。"))
+        type("kyouha3")
+        session.handle(.char("."))
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, "今日は3。")
+    }
+
+    func testWholeRawCandidateForSymbols() {
+        type("a_b")
+        session.handle(.space)
+        XCTAssertEqual(session.view.candidates.last, "a_b")
+        // かなだけの入力には出さない
+        session.handle(.escape)
+        session.handle(.escape)
+        session.handle(.escape)
+        type("kyouha")
+        session.handle(.space)
+        XCTAssertFalse(session.view.candidates.contains("kyouha"))
     }
 }
 

@@ -56,6 +56,7 @@ public final class Engine {
         let s = Session(converter: converter, userModel: userModel, neural: neural)
         s.predictionEnabled = predictionEnabled
         s.mixed = mixedInputEnabled ? segmenter : nil
+        s.autoSpacing = autoSpacingEnabled
         return s
     }
 

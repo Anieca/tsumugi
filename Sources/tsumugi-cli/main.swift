@@ -197,7 +197,8 @@ case "type":
         for w in words.split(separator: ",") { lexicon.learn(String(w), weight: 2) }
         session.mixed = MixedSegmenter(converter: converter, lexicon: lexicon)
     }
-    session.onCommit = { print("  ⏎ commit: \(Spacing.spaced($0))") }
+    session.autoSpacing = ProcessInfo.processInfo.environment["TSUMUGI_NO_SPACING"] == nil
+    session.onCommit = { print("  ⏎ commit: \($0)") }
     func show() {
         let v = session.view
         var line = "  [" + v.segments.enumerated().map { $0.offset == v.focus ? "【\($0.element)】" : $0.element }.joined(separator: "|") + "]"

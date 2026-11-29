@@ -128,6 +128,12 @@ public struct Composer: Equatable {
             emit(String(c), raw: String(c))
             return
         }
+        // 数字のあいだの . と , は小数点・桁区切り (3.14、1,000)。打った時点では句読点にしておき、数字が続いたら半角に戻す
+        if c.isASCII, c.isNumber, pending.isEmpty, units.count >= 2,
+           let last = units.last, last.raw == "." || last.raw == ",", last.kana != last.raw,
+           let digit = units[units.count - 2].kana.last, units[units.count - 2].kana.count == 1, digit.isASCII, digit.isNumber {
+            units[units.count - 1].kana = last.raw
+        }
         pending.append(c)
         resolve()
     }

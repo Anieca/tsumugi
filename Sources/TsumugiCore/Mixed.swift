@@ -232,10 +232,20 @@ public final class MixedSegmenter {
         var pieces: [MixedPiece] = []
         var pending = ""
         var i = 0
+        // 識別子の区間 (_ でつながった並び)。そこは打ったとおりの英字にし、ほかは区間ごとに切り分ける
+        var ident: Range<Int>?
         while i < chars.count {
+            if ident == nil || ident!.upperBound <= i, let span = identifierSpan(chars, from: i, final: final) { ident = span }
+            if let span = ident, span.lowerBound == i {
+                let part = String(chars[span])
+                pieces.append(MixedPiece(isEnglish: true, raw: part, text: part))
+                i = span.upperBound
+                continue
+            }
             var j = i
             let word = isWordChar(chars[i])
-            while j < chars.count, isWordChar(chars[j]) == word { j += 1 }
+            while j < chars.count, isWordChar(chars[j]) == word, ident.map({ j < $0.lowerBound || j >= $0.upperBound }) ?? true { j += 1 }
+            if j == i { j += 1 }
             let part = String(chars[i..<j])
             let last = j == chars.count
             if word {
@@ -373,6 +383,68 @@ public final class MixedSegmenter {
         }
         guard pieces.contains(where: \.isEnglish) else { return nil }
         return (pieces.reversed(), pending)
+    }
+
+    /// i から始まる英数字と _ の並びが識別子を含むなら、その区間。前後に続けて打ったかな (konois_editablewo の
+    /// 「この」「を」) は外す: 最初の _ の手前は末尾の英単語の始まりを、最後の _ のあとは英単語の終わりを、
+    /// かなとして成り立つかと語の確からしさで選ぶ。
+    func identifierSpan(_ chars: [Character], from i: Int, final: Bool) -> Range<Int>? {
+        guard let j = identifierEnd(chars, from: i, final: final) else { return nil }
+        let run = Array(chars[i..<j])
+        guard let first = run.firstIndex(of: "_"), let lastU = run.lastIndex(of: "_") else { return nil }
+        var lo = i
+        if first > 0, run[..<first].allSatisfy(\.isLetter) {
+            // __init__ のように _ が続くなら、英字の語がなくてもよい
+            let dunder = first + 1 < run.count && run[first + 1] == "_"
+            let head = Array(run[..<first])
+            lo = i + head.count - kanaSplit(Array(head.reversed()), dunder: dunder) { String($0.reversed()) }
+        }
+        var hi = j
+        let tail = Array(run[(lastU + 1)...])
+        if !tail.isEmpty, tail.allSatisfy(\.isLetter) {
+            let dunder = lastU > 0 && run[lastU - 1] == "_"
+            let pending = j == chars.count && !final
+            hi = i + lastU + 1 + kanaSplit(tail, dunder: dunder, allowPending: pending) { String($0) }
+        }
+        return lo..<hi
+    }
+
+    /// _ に接する側から数えて何文字を英字にするか。残りはかなとして成り立つこと。
+    /// _ が付いている時点で英字なのは確かなので、短い語を避ける上乗せはしない。
+    /// - Parameter order: 並びを元の向きの文字列に戻す (手前の区間は逆順で渡すため)。
+    private func kanaSplit(_ chars: [Character], dunder: Bool, allowPending: Bool = false, order: ([Character]) -> String) -> Int {
+        let n = chars.count
+        var best = (n, Double.infinity)
+        for k in (dunder ? 0 : 1)...n {
+            let word = order(Array(chars[..<k])).lowercased()
+            var kana = 0.0
+            if k < n {
+                guard let p = parse(order(Array(chars[k...])), allowPending: allowPending) else { continue }
+                // 打ちかけのローマ字だけが残るなら、まだ英字を打っている途中とみなす (is_ed を is_e と d に分けない)
+                guard !p.kana.isEmpty else { continue }
+                do {
+                    guard let conv = conversion(p.kana) else { continue }
+                    kana = Double(conv.cost)
+                }
+            }
+            let english = word.isEmpty ? 0 : (word.count >= 2 ? wordCost(word) : nil) ?? (unknownBase + unknownPer * Double(word.count))
+            if english + kana < best.1 { best = (k, english + kana) }
+        }
+        return best.0
+    }
+
+    /// i から始まる、英数字と _ の並びが識別子 (_ を含み、英字が 2 文字以上) なら、その終わり。
+    /// 日本語の文に _ を打つことはまずないので、_ があれば英字とみなす。打っている途中の末尾の _ はまだ数えない。
+    func identifierEnd(_ chars: [Character], from i: Int, final: Bool) -> Int? {
+        func isIdent(_ c: Character) -> Bool { c.isASCII && (c.isLetter || c.isNumber || c == "_") }
+        guard isIdent(chars[i]), i == 0 || !isIdent(chars[i - 1]) else { return nil }
+        var j = i
+        while j < chars.count, isIdent(chars[j]) { j += 1 }
+        let run = chars[i..<j]
+        var underscores = run.filter { $0 == "_" }.count
+        if !final, j == chars.count { underscores -= run.reversed().prefix { $0 == "_" }.count }
+        guard underscores > 0, run.filter({ $0.isLetter }).count >= 2 else { return nil }
+        return j
     }
 
     /// 「末尾は英単語だ」と指定されたときの、語のはじまりの候補 (確からしい順)。

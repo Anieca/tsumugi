@@ -10,14 +10,17 @@ public struct Segment: Equatable {
     public var cost: Int32
     /// ユーザーの学習結果に由来するか。
     public var learned: Bool
+    /// 英数字と日本語のあいだの空白を、この文節には入れない (候補で「空けない形」を選んだとき)。
+    public var unspaced: Bool
 
-    public init(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, learned: Bool = false) {
+    public init(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, learned: Bool = false, unspaced: Bool = false) {
         self.reading = reading
         self.surface = surface
         self.lid = lid
         self.rid = rid
         self.cost = cost
         self.learned = learned
+        self.unspaced = unspaced
     }
 }
 

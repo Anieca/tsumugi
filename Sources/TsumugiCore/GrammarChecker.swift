@@ -57,9 +57,11 @@ public final class GrammarChecker {
     private static let particles: Set<Character> = ["を", "が", "に", "で", "は", "と", "も", "へ"]
 
     /// - Parameter startsMidway: 文章が入力欄の途中から始まっている (先頭の語が切れているかもしれない)。
-    public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [], isCancelled: () -> Bool = { false }) -> Correction? {
+    /// - Parameter keeping: 自分で選んで覚えさせた語。そこを書き換える直しは出さない。
+    public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [], keeping: Set<String> = [],
+                      isCancelled: () -> Bool = { false }) -> Correction? {
         candidates(text, startsMidway: startsMidway, isCancelled: isCancelled)
-            .filter { $0.correction.gain >= (minimumGain[$0.kind] ?? 5) && !ignoring.contains($0.correction.key) }
+            .filter { $0.correction.gain >= (minimumGain[$0.kind] ?? 5) && !ignoring.contains($0.correction.key) && !$0.correction.touches(keeping, in: text) }
             .max { $0.correction.gain < $1.correction.gain }?.correction
     }
 

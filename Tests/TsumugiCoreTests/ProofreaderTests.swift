@@ -133,4 +133,24 @@ final class ProofreaderTests: XCTestCase {
         let long = Correction(from: "", to: "", tail: "絵維持", fixedTail: "英字版です", gain: 1)
         XCTAssertEqual(long.edit(before: "この"), CorrectionEdit(extend: 0, ranged: "英字版", plain: "です"))
     }
+
+    func testLearnedTermIsNotRewritten() throws {
+        // 自分で選んで覚えさせた語 (業務の用語) を書き換える直しは出さない
+        XCTAssertNotNil(proofreader.check("CPUの仕様率を見たい"))
+        XCTAssertNil(proofreader.check("CPUの仕様率を見たい", keeping: ["仕様率"]))
+        // 関係のない語なら、これまでどおり出す
+        XCTAssertNotNil(proofreader.check("CPUの仕様率を見たい", keeping: ["見たい会", "CPU"]))
+    }
+
+    func testChangedRange() {
+        let c = Correction(from: "の仕様率", to: "の使用率", tail: "仕様率を見たい", fixedTail: "使用率を見たい", gain: 1)
+        // CPUの[仕様]率を見たい: 書き換わるのは「仕様」の 2 文字
+        XCTAssertEqual(c.changedRange(in: "CPUの仕様率を見たい"), 4..<6)
+        XCTAssertTrue(c.touches(["仕様率"], in: "CPUの仕様率を見たい"))
+        XCTAssertFalse(c.touches(["見たい"], in: "CPUの仕様率を見たい"))
+        // 文字を足すだけの直しは、語の内側に足すときだけかかる
+        let insert = Correction(from: "行きた", to: "行きまた", tail: "した", fixedTail: "ました", gain: 1)
+        XCTAssertTrue(insert.touches(["行きした"], in: "昨日行きした"))
+        XCTAssertFalse(insert.touches(["昨日行き"], in: "昨日行きした"))
+    }
 }

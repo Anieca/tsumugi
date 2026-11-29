@@ -119,4 +119,70 @@ final class MixedTests: XCTestCase {
         XCTAssertTrue(Spacing.needsSpace(after: "context", before: "manager", betweenWords: true))
         XCTAssertFalse(Spacing.needsSpace(after: "context", before: "manager"))
     }
+
+    func testIdentifierIsKeptAsTyped() {
+        // _ でつながった並びは打ったとおりの英字 1 語。前後に続けて打ったかなは外す
+        XCTAssertEqual(pieces("is_editable"), ["[is_editable]"])
+        XCTAssertEqual(pieces("konois_editablewo"), ["この", "[is_editable]", "を"])
+        XCTAssertEqual(pieces("max_retry_countgaookii"), ["[max_retry_count]", "がおおきい"])
+        XCTAssertEqual(pieces("sonotoki__init__ga"), ["そのとき", "[__init__]", "が"])
+        // 大文字があっても語彙の表記には置き換えない
+        XCTAssertEqual(pieces("tab_index"), ["[tab_index]"])
+        // 打っている途中の末尾の _ だけでは、まだ識別子とみなさない
+        XCTAssertNil(segmenter.plan(raw: "is_")?.pieces.first { $0.text == "is_" })
+        XCTAssertEqual(segmenter.plan(raw: "is_ed")?.pieces.map(\.text), ["is_ed"])
+    }
+
+    func testTypingIdentifierCommitsHalfWidth() {
+        type("is_editable")
+        XCTAssertEqual(session.view.markedText, "is_editable")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["is_editable"])
+    }
+
+    func testErasingAutoLatinRightAfterCommitRejectsIt() {
+        var clock = 1_000_000.0
+        user.now = { clock }
+        lexicon.learn("redis"); lexicon.learn("redis")
+        type("redisdesu")
+        XCTAssertEqual(session.view.segments.first, "redis")
+        session.handle(.enter)
+        // 「です」を消しただけでは外さない
+        session.handle(.backspace); session.handle(.backspace)
+        XCTAssertNotNil(lexicon.lookup("redis"))
+        // 英字の語まで消したら、英字にしたのは誤りだったとみなす
+        clock += 1
+        session.handle(.backspace)
+        XCTAssertNil(lexicon.lookup("redis"))
+    }
+
+    func testErasingLaterDoesNotReject() {
+        var clock = 1_000_000.0
+        user.now = { clock }
+        lexicon.learn("redis"); lexicon.learn("redis")
+        type("redis")
+        session.handle(.enter)
+        clock += Session.latinEraseWindow + 1
+        session.handle(.backspace)
+        XCTAssertNotNil(lexicon.lookup("redis"))
+    }
+
+    func testExplicitLatinIsNotRejectedByErasing() {
+        type("Redisdesu")
+        session.handle(.enter)
+        for _ in 0..<7 { session.handle(.backspace) }
+        XCTAssertNotNil(lexicon.lookup("redis"))
+    }
+
+    func testWholeRawCandidateUndoesMixedSplit() throws {
+        // 切り分けを外しても、候補の最後に打ったとおりの英字が出る
+        type("konomainwo")
+        session.handle(.space)
+        let list = session.view.candidates
+        XCTAssertEqual(list.last, "konomainwo")
+        for _ in 0..<(list.count - 1) { session.handle(.space) }
+        XCTAssertEqual(session.view.markedText, "konomainwo")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["konomainwo"])
+    }
 }

@@ -127,6 +127,12 @@ public final class UserModel {
         }
     }
 
+    /// 自分で選んで覚えさせた語の表記 (2 文字以上)。直しの提案で書き換えない。
+    public var learnedSurfaces: Set<String> {
+        lock.lock(); defer { lock.unlock() }
+        return Set(snap.words.values.flatMap { $0.map(\.surface) }.filter { $0.count >= 2 })
+    }
+
     public var hasLearnedWords: Bool {
         lock.lock(); defer { lock.unlock() }
         return !snap.words.isEmpty

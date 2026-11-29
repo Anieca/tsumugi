@@ -54,6 +54,8 @@ final class TsumugiInputController: IMKInputController {
 
     private var session: Session?
     private var hadMarkedText = false
+    /// 入力先に置いている未確定文字列。未確定の範囲を教えてくれないアプリで、その手前を読むのに使う。
+    private var markedString = ""
     private var directInput = false
 
     /// いま見せている直しの提案。次の打鍵で消える (Tab なら適用する)。
@@ -65,18 +67,13 @@ final class TsumugiInputController: IMKInputController {
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
         super.init(server: server, delegate: delegate, client: inputClient)
         session = Engine.shared.makeSession()
-        session?.onCommit = { [weak self] committed in
-            var text = committed
-            if Engine.shared.autoSpacingEnabled, let self {
-                text = Spacing.spaced(text)
-                if Spacing.needsSpace(after: self.tailBeforeInsertion(), before: text, betweenWords: true) {
-                    text = " " + text
-                    ContextProbe.trace("空白を補った\t確定の前")
-                }
-            }
+        // 英数字と日本語のあいだの空白は、セッションが変換の表記に含めて出す (確定するものは見せていたとおり)
+        session?.tailProvider = { [weak self] in self?.tailBeforeInsertion() ?? "" }
+        session?.onCommit = { [weak self] text in
             self?.textClient?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
             Engine.shared.writingLog.commit(text, app: self?.textClient?.bundleIdentifier())
             self?.hadMarkedText = false
+            self?.markedString = ""
             self?.scheduleProofread()
         }
         session?.onAsyncUpdate = { [weak self] in self?.render() }
@@ -113,7 +110,14 @@ final class TsumugiInputController: IMKInputController {
     private func tailBeforeInsertion() -> String {
         guard let client = textClient else { return "" }
         let marked = client.markedRange()
-        let at = marked.location != NSNotFound && marked.length > 0 ? marked.location : client.selectedRange().location
+        var at = marked.location != NSNotFound && marked.length > 0 ? marked.location : client.selectedRange().location
+        // Electron 系 (Slack・Claude など) は未確定の範囲を返さず、カーソルは未確定文字列の後ろにある。
+        // そのまま読むと未確定文字列 (打ちかけの k など) を「手前の文章」と取り違え、文頭に空白を足してしまう
+        let len = (markedString as NSString).length
+        if !(marked.location != NSNotFound && marked.length > 0), len > 0, at != NSNotFound, at >= len,
+           client.attributedSubstring(from: NSRange(location: at - len, length: len))?.string == markedString {
+            at -= len
+        }
         guard at != NSNotFound, at > 0 else { return "" }
         let n = min(at, 2)
         return client.attributedSubstring(from: NSRange(location: at - n, length: n))?.string ?? ""
@@ -249,6 +253,7 @@ final class TsumugiInputController: IMKInputController {
         super.activateServer(sender)
         session?.predictionEnabled = Engine.shared.predictionEnabled
         session?.mixed = Engine.shared.mixedSegmenter
+        session?.autoSpacing = Engine.shared.autoSpacingEnabled
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -283,9 +288,11 @@ final class TsumugiInputController: IMKInputController {
             }
             client.setMarkedText(text, selectionRange: NSRange(location: text.length, length: 0), replacementRange: none)
             hadMarkedText = true
+            markedString = text.string
         } else if hadMarkedText {
             client.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: none)
             hadMarkedText = false
+            markedString = ""
         }
 
         let content = AssistContent(view: view)
@@ -319,10 +326,11 @@ final class TsumugiInputController: IMKInputController {
             guard let self, self.proofTicket.value == ticket, self.session?.isComposing == false,
                   let (text, whole) = self.contextBeforeCursor() else { return }
             let ignoring = engine.ignoredCorrections
+            let keeping = engine.userModel.learnedSurfaces
             Self.proofQueue.async { [weak self] in
                 let cancelled = { self?.proofTicket.value != ticket }
-                let found = proofreader.check(text, startsMidway: !whole, ignoring: ignoring, isCancelled: cancelled)
-                    ?? engine.grammarChecker.check(text, startsMidway: !whole, ignoring: ignoring, isCancelled: cancelled)
+                let found = proofreader.check(text, startsMidway: !whole, ignoring: ignoring, keeping: keeping, isCancelled: cancelled)
+                    ?? engine.grammarChecker.check(text, startsMidway: !whole, ignoring: ignoring, keeping: keeping, isCancelled: cancelled)
                 DispatchQueue.main.async {
                     // 確定直後の先読みが出ているときは、そちらを優先して出さない
                     guard let self, let found, self.proofTicket.value == ticket, self.session?.isComposing == false,
@@ -531,6 +539,8 @@ final class TsumugiInputController: IMKInputController {
 
     @objc func toggleSpacing(_ sender: Any?) {
         Engine.shared.autoSpacingEnabled.toggle()
+        session?.autoSpacing = Engine.shared.autoSpacingEnabled
+        render()
     }
 
     @objc func toggleLearning(_ sender: Any?) {
