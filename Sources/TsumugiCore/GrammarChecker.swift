@@ -41,6 +41,11 @@ public final class GrammarChecker {
     private let scorer: TextScorer
     /// この確率を下回るトークンのまわりを疑う。
     public var suspicion: Float = 0.03
+    /// 疑う場所を外から決める役 (誤字検出モデルなど)。文を受け取り、誤りらしい範囲 (Character で数える) を返す。
+    /// nil なら、モデルの確率が `suspicion` を下回るトークンを疑う。
+    public var siteFinder: ((String) -> [Range<Int>])?
+    /// siteFinder があるときも、確率の低いトークンを合わせて疑う。
+    public var alsoUseSuspicion = false
     /// 種類ごとの、自然さの伸び (対数) の下限。
     public var minimumGain: [Kind: Float] = [.duplicate: 4, .substitute: 6, .insert: 5]
 
@@ -84,9 +89,23 @@ public final class GrammarChecker {
         for t in tokens { offsets.append(o); o += t.text.count }
 
         var sites = Set<Int>()
-        for (i, t) in tokens.enumerated() where t.probability < suspicion {
-            sites.insert(i)
-            if i > 0 { sites.insert(i - 1) }
+        if let siteFinder {
+            // 指摘された範囲に重なるトークンと、その前後 1 つ (抜けた文字は範囲の外側の境目にあることがある)
+            // 誤字検出モデルは句点で終わる文で学習されていて、句点がないと誤りを見逃す。元の文末の記号か「。」を付けて渡す
+            let mark = end < chars.count && Self.terminators.contains(chars[end]) && !chars[end].isNewline ? chars[end] : "。"
+            for r in siteFinder(String(s) + String(mark)) {
+                for (i, t) in tokens.enumerated() where offsets[i] < r.upperBound && offsets[i] + t.text.count > r.lowerBound {
+                    sites.insert(i)
+                    if i > 0 { sites.insert(i - 1) }
+                    if i + 1 < tokens.count { sites.insert(i + 1) }
+                }
+            }
+        }
+        if siteFinder == nil || alsoUseSuspicion {
+            for (i, t) in tokens.enumerated() where t.probability < suspicion {
+                sites.insert(i)
+                if i > 0 { sites.insert(i - 1) }
+            }
         }
         var edits: [String: (Kind, Range<Int>, String)] = [:]   // 直した文 → (種類, 置き換える範囲, 置き換え)
         func add(_ kind: Kind, _ range: Range<Int>, _ rep: String) {

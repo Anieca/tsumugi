@@ -10,6 +10,8 @@ import TsumugiLLM
 //   tsumugi-cli eval [-v] [コーパス]     先読みの省打鍵率と的中率を測る
 //   tsumugi-cli proofread <ファイル>     確定済みの文を読み直して直しの提案を出す
 //   tsumugi-cli score text|kana [-v] <文>...  文の自然さ (対数確率) を出す
+//   tsumugi-cli grammar [--inject] [--typo] <ファイル>  書き損じの候補を出す (--typo: 疑う場所を誤字検出モデルで決める)
+//   tsumugi-cli typo [--ids|--ranges] <ファイル>   誤字検出モデルで、1 行 1 文の誤りらしい箇所を出す
 
 let args = Array(CommandLine.arguments.dropFirst())
 let root = FileManager.default.currentDirectoryPath
@@ -75,8 +77,47 @@ case "proofread":
     }
 case "grammar":
     // 試作の計測: tsumugi-cli grammar [--inject] <1 行 1 文のファイル>   書き損じの候補を出す
+    //     --typo を付けると、疑う場所を誤字検出モデルで決める (--typo-union: 今までの疑い方と合わせる)
     guard let model = ZenzModel(path: modelPath) else { fatalError("model load failed") }
-    try GrammarEval.run(path: args.dropFirst().first { $0 != "--inject" }!, model: model, inject: args.contains("--inject"))
+    var detector: TypoDetector?
+    if args.contains("--typo") || args.contains("--typo-union") {
+        let dir = ProcessInfo.processInfo.environment["TSUMUGI_TYPO_MODEL"] ?? root + "/vendor/models/typo-detector"
+        guard let d = TypoDetector(directory: URL(fileURLWithPath: dir)) else { fatalError("typo model load failed: \(dir)") }
+        detector = d
+    }
+    try GrammarEval.run(path: args.dropFirst().first { !$0.hasPrefix("--") }!, model: model, inject: args.contains("--inject"), detector: detector, union: args.contains("--typo-union"))
+case "typo":
+    // 試作: tsumugi-cli typo [--ids] <1 行 1 文のファイル>   誤字検出モデル (Core ML) で誤りらしい箇所を出す
+    //     --ids はトークン ID だけを出す (Python のトークナイザとの照合用)
+    let dir = ProcessInfo.processInfo.environment["TSUMUGI_TYPO_MODEL"] ?? root + "/vendor/models/typo-detector"
+    let path = args.dropFirst().first { !$0.hasPrefix("--") }!
+    let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+    if args.contains("--ids") {
+        let tok = try UnigramTokenizer(url: URL(fileURLWithPath: dir + "/tokenizer.json"))
+        for line in lines { print(tok.encode(line).map { String($0.id) }.joined(separator: " ")) }
+        break
+    }
+    var detector: TypoDetector?
+    let load = ms { detector = TypoDetector(directory: URL(fileURLWithPath: dir)) }
+    guard let detector else { fatalError("typo model load failed: \(dir)") }
+    FileHandle.standardError.write("読み込み \(Int(load))ms\n".data(using: .utf8)!)
+    var times: [Double] = []
+    var flagged = 0
+    for line in lines {
+        var found: [TypoDetector.Finding] = []
+        times.append(ms { found = detector.detect(line) })
+        if !found.isEmpty { flagged += 1 }
+        if args.contains("--ranges") {
+            print(found.map { "\($0.range.lowerBound)-\($0.range.upperBound):\($0.label.rawValue)" }.joined(separator: " "))
+            continue
+        }
+        let marks = found.map { "\($0.text):\($0.label.rawValue)(\(String(format: "%.2f", $0.probability)))" }
+        print((found.isEmpty ? "  " : "◆ ") + line + (marks.isEmpty ? "" : "  " + marks.joined(separator: " ")))
+    }
+    times.sort()
+    if !times.isEmpty {
+        FileHandle.standardError.write("\(lines.count) 文中 \(flagged) 文に指摘  時間 (ms): 中央 \(String(format: "%.1f", times[times.count / 2]))  90% \(String(format: "%.1f", times[times.count * 9 / 10]))  最大 \(String(format: "%.1f", times.last!))\n".data(using: .utf8)!)
+    }
 case "spacing":
     // 計測: tsumugi-cli spacing <文章のファイル>...   半角と日本語の境目の空白を抜いて入れ直し、元の書き方と比べる
     var same = 0, added = 0, missed = 0

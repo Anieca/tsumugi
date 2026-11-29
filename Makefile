@@ -1,4 +1,4 @@
-.PHONY: all data llama dict build test app install uninstall playground clean
+.PHONY: all data llama typo-model dict build test app install uninstall playground clean
 
 all: app
 
@@ -7,6 +7,9 @@ data:            ## 辞書とモデルをダウンロード
 
 llama:           ## llama.cpp をビルド
 	sh scripts/build-llama.sh
+
+typo-model:      ## (試作) 誤字検出モデルを Core ML に変換して vendor/models/typo-detector に置く (要 uv)
+	uv run --python 3.12 --with torch --with "transformers>=5" --with coremltools python Tools/convert_typo_detector.py 130m vendor/models/typo-detector
 
 dict: build/system.dict
 

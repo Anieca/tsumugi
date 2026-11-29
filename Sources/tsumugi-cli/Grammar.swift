@@ -8,8 +8,12 @@ enum GrammarEval {
     ///   clean  <行> <種類> <伸び> <直す前→直した後>               … 手を加えていない文への候補 (伸び 2 以上)
     ///   inject <行> <仕込みの種類> <仕込み> <種類> <伸び> <ok|ng>   … 仕込んだ文への候補のうち伸びが最大のもの
     ///   inject <行> <仕込みの種類> <仕込み> - - none
-    static func run(path: String, model: ZenzModel, inject: Bool) throws {
+    static func run(path: String, model: ZenzModel, inject: Bool, detector: TypoDetector? = nil, union: Bool = false) throws {
         let checker = GrammarChecker(scorer: model)
+        if let detector { checker.siteFinder = { detector.detect($0).map(\.range) } }
+        checker.alsoUseSuspicion = union
+        // TSUMUGI_PLANT_ONLY=1: 仕込んだ文だけを出す (採点しない)。誤字検出モデル単体の計測用
+        let dumpOnly = ProcessInfo.processInfo.environment["TSUMUGI_PLANT_ONLY"] == "1"
         let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init)
         func f(_ v: Float) -> String { String(format: "%.2f", v) }
         var rng = SystemRandomNumberGenerator()
@@ -20,6 +24,10 @@ enum GrammarEval {
         var ms: [Double] = []
         for (n, line) in lines.enumerated() {
             defer { left = String((left + line + "\n").suffix(200)) }
+            if dumpOnly {
+                if line.count >= 8 { for (label, wrong, note) in plant(Array(line), rand: rand) { print("planted\t\(n + 1)\t\(label)\t\(note)\t\(wrong)") } }
+                continue
+            }
             let t0 = Date()
             let found = checker.candidates(left + line + "\n")
             ms.append(Date().timeIntervalSince(t0) * 1000)
