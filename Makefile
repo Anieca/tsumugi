@@ -24,7 +24,7 @@ test: dict       ## テスト
 	swift test
 
 spec:            ## Lean の仕様を検査し、Swift と突き合わせる期待値を書き出す (要 elan)
-	cd spec && lake build && lake exe gen-vectors > vectors/composer.json
+	cd spec && lake build && lake exe gen-vectors composer > vectors/composer.json && lake exe gen-vectors session > vectors/session.json
 
 app: dict        ## build/Tsumugi.app を作る
 	sh scripts/build-app.sh
