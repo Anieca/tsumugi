@@ -105,6 +105,8 @@ public struct Composer: Equatable {
 
     /// 大文字を打つと、その未確定文字列の間は英字をそのまま入力する (例: "Apple")。
     private var latinMode = false
+    /// 英字入力をはじめたときの units の数。Backspace でそこまで消したら英字入力を終える。
+    private var latinStart = 0
 
     /// 英字入力モード。入力中に英数キーで切り替えたとき、確定せずに打鍵をそのまま (半角で) 足していく。
     /// かなに戻すとローマ字入力に戻る。clear() では変わらない。
@@ -122,6 +124,7 @@ public struct Composer: Equatable {
         }
         if c.isUppercase, c.isASCII {
             flush()
+            if !latinMode { latinStart = units.count }
             latinMode = true
         }
         if latinMode, c.isASCII, c.isLetter || c.isNumber || c == " " || c == "'" || c == "." || c == "-" {
@@ -143,15 +146,21 @@ public struct Composer: Equatable {
             pending.removeLast()
         } else if var last = units.popLast() {
             last.kana.removeLast()
-            if !last.kana.isEmpty { units.append(last) }
+            if !last.kana.isEmpty {
+                // 残ったかな (表のかなは 2 字までなので 1 字) は、ふつうに打った形に戻す。英数キーが raw を使うため (「きゃ」→「き」なら ki)
+                last.raw = Romaji.keys(for: last.kana)
+                units.append(last)
+            }
         }
+        // 大文字ではじめた英字を消し終えたら、英字入力を終える
+        if latinMode, units.count <= latinStart { latinMode = false }
         reclaimStray()
-        if units.isEmpty && pending.isEmpty { latinMode = false }
     }
 
     /// 末尾に残った英字を打ちかけのローマ字へ戻す。"d" "s" 削除 "e" を「で」にするため。
+    /// 英字をそのまま足している間 (英字入力・直接入力) は戻さない。戻すと、あとから足す英字が打ちかけより前に入る。
     private mutating func reclaimStray() {
-        guard pending.isEmpty else { return }
+        guard pending.isEmpty, !direct, !latinMode else { return }
         while let last = units.last, last.stray, RomajiTable.prefixes.contains(last.raw + pending) {
             pending = last.raw + pending
             units.removeLast()

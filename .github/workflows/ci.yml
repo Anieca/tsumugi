@@ -6,6 +6,24 @@ on:
   pull_request:
 
 jobs:
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.elan/toolchains
+          key: lean-${{ hashFiles('spec/lean-toolchain') }}
+      # 証明を検査し、コミットしてある期待値がいまのモデルから書き出したものと同じかを確かめる
+      - name: Check proofs and vectors
+        run: |
+          make spec
+          git diff --exit-code spec/vectors
+
   build-and-test:
     runs-on: macos-15
     steps:
