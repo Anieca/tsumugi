@@ -1,4 +1,4 @@
-.PHONY: all data llama typo-model dict build test app install uninstall playground clean
+.PHONY: all data llama typo-model dict build test spec app install uninstall playground clean
 
 all: app
 
@@ -22,6 +22,9 @@ build: dict      ## すべてビルド
 
 test: dict       ## テスト
 	swift test
+
+spec:            ## Lean の仕様を検査し、Swift と突き合わせる期待値を書き出す (要 elan)
+	cd spec && lake build && lake exe gen-vectors > vectors/composer.json
 
 app: dict        ## build/Tsumugi.app を作る
 	sh scripts/build-app.sh

@@ -1,0 +1,9 @@
+name = "TsumugiSpec"
+defaultTargets = ["TsumugiSpec", "gen-vectors"]
+
+[[lean_lib]]
+name = "TsumugiSpec"
+
+[[lean_exe]]
+name = "gen-vectors"
+root = "GenVectors"

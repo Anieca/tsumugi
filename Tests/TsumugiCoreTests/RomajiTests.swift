@@ -73,4 +73,29 @@ final class RomajiTests: XCTestCase {
         XCTAssertEqual(type("iPhone").kana, "いPhone")
         XCTAssertEqual(type("kaigi").raw, "kaigi")
     }
+
+    func testBackspaceRetypesRaw() {
+        // 1 字消したかなは、英数キーでもふつうに打った形になる
+        var c = type("kya")
+        c.backspace()
+        XCTAssertEqual(c.kana, "き")
+        XCTAssertEqual(c.raw, "ki")
+    }
+
+    func testBackspaceKeepsLatinOrder() {
+        // 大文字ではじめた英字を消し終えたら英字入力を終え、残った英字は打ちかけに戻る
+        var c = type("dsA")
+        c.backspace()
+        c.backspace()
+        c.input("a")
+        XCTAssertEqual(c.kana, "だ")
+        // 英数の直接入力の間は戻さない (あとから打った英字が前に入らない)
+        var d = type("ds")
+        d.direct = true
+        d.input("x")
+        d.backspace()
+        d.backspace()
+        d.input("a")
+        XCTAssertEqual(d.kana + d.pending, "da")
+    }
 }
