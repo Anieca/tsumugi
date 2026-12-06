@@ -199,7 +199,15 @@ final class TsumugiInputController: IMKInputController {
         }
         guard let key = KeyMapping.key(for: event) else {
             // ショートカットなどはアプリへ。先読みは消しておく
-            if !session.isComposing { assistPanel.hide(); logPassThrough(event) }
+            if session.isComposing {
+                // 入力中のままアプリへ渡すと、アプリが入力中の文字を捨てたり (テキストエディットの Opt+←)、
+                // 見えなくなった文字が次の打鍵で戻ってきたり (Notion) する。
+                // Apple の日本語入力・Google 日本語入力と同じく、入力中は受け取って何もしない (Opt+←・Cmd+←・Cmd+C も)
+                ContextProbe.trace("入力中にショートカット\t無視")
+                return true
+            }
+            assistPanel.hide()
+            logPassThrough(event)
             return false
         }
         let before = session.view
