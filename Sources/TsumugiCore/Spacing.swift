@@ -8,7 +8,7 @@ import Foundation
 /// - 英字・数字と、かな・漢字のあいだは空ける (英字のあと 92%、数字のあと 80% が空けていた)。数字に付いた % も数字として扱う。
 /// - 句読点・かっこ・スラッシュなどの記号の前後は空けない (記号には触らない)。
 /// - 日付や大きな数の単位 (年月日、万億) も例外にしない (過去の文章では半々だったので、ガイドに合わせて空ける)。
-/// - 英字 1 文字だけの語は、カタカナ・漢字と続くなら空けない (T シャツではなく Tシャツ)。ひらがなとのあいだは空ける (A の場合)。
+/// - 英字 1 文字だけの語も、ほかの語と同じく空ける (T シャツ、A 型、A の場合)。
 /// - コードを囲むバッククォートの外側は空ける (過去の文章ではすべて空けていた)。
 public enum Spacing {
     static func isLatin(_ c: Character) -> Bool {
@@ -23,11 +23,6 @@ public enum Spacing {
 
     static func isAlnum(_ c: Character) -> Bool { isLatin(c) || isDigit(c) }
 
-    static func isHiragana(_ c: Character) -> Bool {
-        guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value else { return false }
-        return (0x3041...0x3096).contains(v)
-    }
-
     /// かな・漢字 (句読点や括弧、中黒は含めない)。
     static func isJapanese(_ c: Character) -> Bool {
         guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value else { return false }
@@ -37,7 +32,7 @@ public enum Spacing {
 
     /// 半角の語 (英数字、数字に付いた %、閉じのバッククォート) のあとに日本語が続くとき、空けるか。
     /// - Parameter before: 日本語の直前までの文章 (末尾の 2 文字を見る)。
-    private static func spaceAfterHalf(_ before: Substring, japanese n: Character) -> Bool {
+    private static func spaceAfterHalf(_ before: Substring) -> Bool {
         guard let p = before.last else { return false }
         let pp = before.dropLast().last
         if p == "`" {
@@ -45,25 +40,7 @@ public enum Spacing {
             return pp.map { $0.isASCII && !$0.isWhitespace && $0 != "`" } ?? false
         }
         if p == "%" { return pp.map(isDigit) ?? false }
-        guard isAlnum(p) else { return false }
-        if isDigit(p) { return true }
-        // 英字 1 文字だけの語は、ひらがなとのあいだだけ空ける
-        if !(pp.map(isAlnum) ?? false) { return isHiragana(n) }
-        return true
-    }
-
-    /// 日本語のあとに半角の語が続くとき、空けるか。
-    /// - Parameters:
-    ///   - before: 半角の語の直前までの文章 (末尾の 2 文字を見る)。
-    ///   - next: 続く文章 (先頭の 2 文字を見る)。1 文字だけなら、その先はまだわからないものとして扱う。
-    private static func spaceBeforeHalf(_ before: Substring, _ next: Substring) -> Bool {
-        guard let p = before.last, let n = next.first else { return false }
-        guard isAlnum(n) else { return false }
-        if isDigit(n) { return true }
-        guard let nn = next.dropFirst().first else { return true }
-        if isAlnum(nn) { return true }
-        // 英字 1 文字だけの語は、ひらがなとのあいだだけ空ける。カタカナ・漢字が続くなら、ひと続きの語 (A型)
-        return isHiragana(p) && !(isJapanese(nn) && !isHiragana(nn))
+        return isAlnum(p)
     }
 
     /// これから入れる文字の前に空白が要るか。
@@ -74,11 +51,11 @@ public enum Spacing {
     public static func needsSpace(after before: String, before next: String, betweenWords: Bool = false) -> Bool {
         guard let p = before.last, let n = next.first else { return false }
         if betweenWords, isLatin(p), isLatin(n) { return true }
-        if isJapanese(n) { return spaceAfterHalf(before[...], japanese: n) }
+        if isJapanese(n) { return spaceAfterHalf(before[...]) }
         if isJapanese(p) {
             // 文章の中のバッククォートは開きか閉じかがここではわからないので、1 文字ずつ打っているときだけ開きとみなす
             if n == "`" { return next.count == 1 }
-            return spaceBeforeHalf(before[...], next[...])
+            return isAlnum(n)
         }
         return false
     }
@@ -93,9 +70,9 @@ public enum Spacing {
             if i > 0 {
                 let p = chars[i - 1]
                 if isJapanese(c) {
-                    if p == "`" ? !insideCode : spaceAfterHalf(Substring(chars[max(0, i - 2)..<i]), japanese: c) { out.append(" ") }
+                    if p == "`" ? !insideCode : spaceAfterHalf(Substring(chars[max(0, i - 2)..<i])) { out.append(" ") }
                 } else if isJapanese(p) {
-                    if c == "`" ? !insideCode : spaceBeforeHalf(Substring(chars[max(0, i - 2)..<i]), Substring(chars[i..<min(chars.count, i + 2)]) + (i + 1 < chars.count ? "" : " ")) {
+                    if c == "`" ? !insideCode : isAlnum(c) {
                         out.append(" ")
                     }
                 }
