@@ -151,6 +151,17 @@ public final class Session {
 
     public var isComposing: Bool { mode != .idle }
 
+    /// 変換の結果によらない見え方 (spec/ と突き合わせるテスト用): 状態の名前と、いま見えている文節の読み (入力中は打ちかけを含む)。
+    var specView: (mode: String, reading: String) {
+        switch mode {
+        case .idle: return ("idle", "")
+        case .composing: return ("composing", (held + live).map(\.reading).joined() + (mixedPlan?.pending ?? composer.pending))
+        case .selecting: return ("selecting", segments.map(\.reading).joined())
+        }
+    }
+    /// 直前の確定でつないだ文節の読み (テスト用)。
+    private(set) var lastCommittedReading = ""
+
     // MARK: 空白
 
     /// 未確定文字列の直前の文章。
@@ -750,12 +761,24 @@ public final class Session {
         default: surface = reading
         }
         let unk = converter.dictionary.unknownId
+        let converted = Segment(reading: reading, surface: surface, lid: unk, rid: unk, cost: 6000)
         bumpGeneration()
         ghost = nil
+        if mode == .selecting {
+            segments = [converted]
+            explicit = [key != .latin]
+            focus = 0
+        } else {
+            // 入力中: 残しておいた変換は、その前の文節として見せたまま候補選択にする (Esc で戻せるように覚えておく)。
+            // 見せずに残すと、Enter で見えていない文字まで確定し、Esc で消えてしまう
+            heldBeforeSelecting = held
+            heldInSelection = held.count
+            segments = held + [converted]
+            explicit = Array(repeating: false, count: held.count) + [key != .latin]
+            focus = held.count
+            held = []
+        }
         mode = .selecting
-        segments = [Segment(reading: reading, surface: surface, lid: unk, rid: unk, cost: 6000)]
-        explicit = [key != .latin]
-        focus = 0
         loadCandidates()
     }
 
@@ -833,6 +856,7 @@ public final class Session {
         let heldLatin = held.contains(where: Self.isLatin)
         let reading = heldEdited || heldLatin ? nil : reading.map { held.map(\.reading).joined() + $0 }
         let all = held + parts
+        lastCommittedReading = all.map(\.reading).joined()
         // 学習には空白を入れない表記を、入力先には見せていたとおりの表記を使う
         let text = all.map(\.surface).joined()
         let pieces = spaced(all)

@@ -53,6 +53,22 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(session.handle(.tab))
     }
 
+    func testTransliterateKeepsHeldVisible() {
+        // 候補を選んで続けて打ち、カタカナキーを押しても、残しておいた変換は見えたまま
+        type("kyou")
+        session.handle(.space)
+        type("ha")
+        session.handle(.katakana)
+        XCTAssertEqual(session.view.segments, ["今日", "ハ"])
+        XCTAssertEqual(session.view.focus, 1)
+        // Esc で戻っても消えない
+        session.handle(.escape)
+        XCTAssertEqual(session.view.markedText, "今日は")
+        session.handle(.katakana)
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["今日ハ"])
+    }
+
     func testSpacingIsPartOfConversion() {
         session.autoSpacing = true
         // 未確定のときから空白が見え、確定はそのとおりに入る
