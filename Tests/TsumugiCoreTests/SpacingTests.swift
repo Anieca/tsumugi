@@ -6,10 +6,10 @@ final class SpacingTests: XCTestCase {
         XCTAssertEqual(Spacing.spaced("Tabで直す"), "Tab で直す")
         XCTAssertEqual(Spacing.spaced("これはNotionです"), "これは Notion です")
         XCTAssertEqual(Spacing.spaced("Tab で直す"), "Tab で直す")
-        XCTAssertEqual(Spacing.spaced("Tシャツ"), "Tシャツ")
+        XCTAssertEqual(Spacing.spaced("Tシャツ"), "T シャツ")
         XCTAssertEqual(Spacing.spaced("血液型はAです"), "血液型は A です")
-        XCTAssertEqual(Spacing.spaced("血液型A"), "血液型A")
-        XCTAssertEqual(Spacing.spaced("X線とA型"), "X線とA型")
+        XCTAssertEqual(Spacing.spaced("血液型A"), "血液型 A")
+        XCTAssertEqual(Spacing.spaced("X線とA型"), "X 線と A 型")
         XCTAssertEqual(Spacing.spaced("30文字"), "30 文字")
         XCTAssertEqual(Spacing.spaced("全部で3件あります"), "全部で 3 件あります")
         XCTAssertEqual(Spacing.spaced("2026年11月16日の10時"), "2026 年 11 月 16 日の 10 時")
@@ -22,6 +22,10 @@ final class SpacingTests: XCTestCase {
         XCTAssertEqual(Spacing.spaced("OK。次へ"), "OK。次へ")
         XCTAssertEqual(Spacing.spaced("「API」を"), "「API」を")
         XCTAssertEqual(Spacing.spaced("サーバー"), "サーバー")
+        XCTAssertEqual(Spacing.spaced("R＆D側"), "R＆D 側")
+        XCTAssertEqual(Spacing.spaced("開発R＆D部門"), "開発 R＆D 部門")
+        XCTAssertEqual(Spacing.spaced("AT&Tの回線"), "AT&T の回線")
+        XCTAssertEqual(Spacing.spaced("＆T型"), "＆T 型")
     }
 
     func testNeedsSpace() {
@@ -29,8 +33,8 @@ final class SpacingTests: XCTestCase {
         XCTAssertTrue(Spacing.needsSpace(after: "これは", before: "N"))
         XCTAssertTrue(Spacing.needsSpace(after: "これは", before: "Notion"))
         XCTAssertFalse(Spacing.needsSpace(after: "Tab ", before: "で"))
-        XCTAssertFalse(Spacing.needsSpace(after: "T", before: "シャツ"))
-        XCTAssertFalse(Spacing.needsSpace(after: "は T", before: "シャツ"))
+        XCTAssertTrue(Spacing.needsSpace(after: "T", before: "シャツ"))
+        XCTAssertTrue(Spacing.needsSpace(after: "は T", before: "シャツ"))
         XCTAssertTrue(Spacing.needsSpace(after: "30", before: "文字"))
         XCTAssertTrue(Spacing.needsSpace(after: "11", before: "月"))
         XCTAssertTrue(Spacing.needsSpace(after: "11 月", before: "1"))
@@ -45,6 +49,10 @@ final class SpacingTests: XCTestCase {
         XCTAssertFalse(Spacing.needsSpace(after: "です。", before: "N"))
         XCTAssertFalse(Spacing.needsSpace(after: "", before: "で"))
         XCTAssertTrue(Spacing.needsSpace(after: "血液型は", before: "Aです"))
-        XCTAssertFalse(Spacing.needsSpace(after: "血液型", before: "Aです"))
+        XCTAssertTrue(Spacing.needsSpace(after: "血液型", before: "Aです"))
+        XCTAssertTrue(Spacing.needsSpace(after: "R＆D", before: "側"))
+        XCTAssertTrue(Spacing.needsSpace(after: "R&D", before: "側"))
+        XCTAssertTrue(Spacing.needsSpace(after: "開発", before: "R＆D"))
+        XCTAssertTrue(Spacing.needsSpace(after: "開発", before: "R＆"))
     }
 }
