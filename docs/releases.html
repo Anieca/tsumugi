@@ -28,10 +28,24 @@
   <div class="wrap">
     <h2>リリースノート</h2>
     <p class="sub">版は Semantic Versioning に従います。1.0 までは、操作感や学習データの形式が変わることがあります。<br>
-    更新はインストールと同じコマンドをもう一度実行するだけです。版を選ぶなら <code>TSUMUGI_REF=v0.7.0</code> のように付けます。</p>
+    更新はインストールと同じコマンドをもう一度実行するだけです。版を選ぶなら <code>TSUMUGI_REF=v0.8.0</code> のように付けます。</p>
 
+    <article class="release" id="v0.8.0">
+      <div class="ver"><strong>0.8.0<span class="latest">最新</span></strong><time datetime="2026-12-07">2026 年 12 月 7 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.8.0">v0.8.0</a></div>
+      <div>
+        <h3>入力中の文字を、見えているとおりに</h3>
+        <p>入力中に押したキーで、入力中の文字が消えたり、見えていない文字まで確定したりすることがありました。キーの扱いを Lean で書いて証明し、実装と突き合わせて、見つかった食い違いを直しました。</p>
+        <ul>
+          <li><span class="kind chg">改善</span>英字 1 文字の語も、カタカナ・漢字とのあいだを空けます (T シャツ、A 型、R＆D 側)。これまではひらがなとのあいだだけ空けていました。</li>
+          <li><span class="kind fix">修正</span>入力中に使わないキー (Opt+← など) を押すと、入力中の文字が消えたり (テキストエディット)、消えた文字が次の打鍵で戻ってきたり (Notion) していたのを直しました。入力中は受け取って何もしません。</li>
+          <li><span class="kind fix">修正</span>候補を選んでいる途中にカタカナ・ひらがな・英数キーを押すと、残しておいた変換が画面から隠れ、Enter で見えていない文字まで確定していたのを直しました。</li>
+          <li><span class="kind fix">修正</span>「kya」と打って 1 字消してから英数キーを押すと「kya」が出ていたのを、「ki」にしました。</li>
+          <li><span class="kind fix">修正</span>大文字ではじめた英字を消し終えてから打った文字が、打ちかけのローマ字の前に入ることがあったのを直しました。</li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v0.7.0">
-      <div class="ver"><strong>0.7.0<span class="latest">最新</span></strong><time datetime="2026-11-30">2026 年 11 月 30 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.7.0">v0.7.0</a></div>
+      <div class="ver"><strong>0.7.0</strong><time datetime="2026-11-30">2026 年 11 月 30 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.7.0">v0.7.0</a></div>
       <div>
         <h3>記号と英字を、候補から直せる</h3>
         <p>小数点が句点になる、識別子の <code>_</code> が全角になってかなに割られる、といった外れを、これまでは F10 を知らないと直せませんでした。外れても候補から戻せるようにし、よく打つ形は最初から正しく出すようにしました。</p>
