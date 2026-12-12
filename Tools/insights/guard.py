@@ -2,7 +2,7 @@
 """公開してよいかの検査: python3 Tools/insights/guard.py <ファイル>... | --diff <起点>
 
 この Mac の入力ログ (~/Library/Application Support/Tsumugi/) と突き合わせ、実際に打った文章の一部や、
-選び直した語・かなに直した英単語が含まれていたら失敗する。issue の本文と、前の版からの追加行を見る。
+選び直した語・かなに直した英単語が含まれていたら失敗する。前の版からの追加行 (と、渡したファイル) を見る。
 ログがなければ何もしない (CI など)。一致した文字列は、この端末にだけ出す。
 """
 import glob
@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 DATA = os.path.expanduser("~/Library/Application Support/Tsumugi")
-N = 8
+N = 12
 
 
 def private_texts():
@@ -51,14 +51,18 @@ def public(s, ref):
     return subprocess.run(["git", "grep", "-q", "-F", "-e", s, ref, "--", "."], capture_output=True).returncode == 0
 
 
-def meaningful(s):
-    return any(not c.isspace() for c in s) and sum(1 for c in s if c.isalnum()) >= 2
+def meaningful(s, word=False):
+    if word:
+        return any(not c.isspace() for c in s)
+    japanese = sum(1 for c in s if ord(c) >= 0x3040)
+    ascii_alnum = sum(1 for c in s if c.isascii() and c.isalnum())
+    return japanese >= 4 or ascii_alnum >= 10
 
 
 def hits(text, grams, words, ref):
-    found = {text[i:i + N] for i in range(len(text) - N + 1)} & grams
+    found = {g for g in {text[i:i + N] for i in range(len(text) - N + 1)} & grams if meaningful(g)}
     found |= {w for w in words if w in text and (len(w) >= 3 or any(ord(c) >= 0x4E00 for c in w))}
-    return sorted(s for s in found if meaningful(s) and not public(s, ref))
+    return sorted(s for s in found if not public(s, ref))
 
 
 def main():

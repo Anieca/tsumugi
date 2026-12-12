@@ -1,5 +1,5 @@
 #!/bin/sh
-# 毎日の自走 (launchd から呼ぶ): 入力ログの分析 → issue → 直す、定期リファクタリング、リリース。
+# 毎日の自走 (launchd から呼ぶ): 入力ログの分析 → 直す、定期リファクタリング、リリース。
 # ログは ~/Library/Logs/tsumugi-daily/。同時に 1 つしか動かない。前回の変更がまだ出ていなければ何もしない。
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,24 +26,31 @@ fi
 
 swift build -c release --product tsumugi-cli > /dev/null
 .build/release/tsumugi-cli insights > /dev/null
-open_issues=$(gh issue list --label insights --state open --json number -q 'length')
 comments=$(python3 Tools/refactor/comments.py check | sed -n 's/.*合計 \([0-9]*\) .*/\1/p')
 summary=$(shasum build/insights/summary.json | cut -d' ' -f1)
-if [ "$open_issues" = 0 ] && [ "${comments:-0}" = 0 ] && [ "$summary" = "$(cat build/insights/last-summary 2>/dev/null)" ]; then
-  echo "やることがない (未解決の issue なし・コメントなし・分析に変化なし) ので終える"; exit 0
+if [ "${comments:-0}" = 0 ] && [ "$summary" = "$(cat build/insights/last-summary 2>/dev/null)" ]; then
+  echo "やることがない (コメントなし・前回から分析に変化なし) ので終える"; exit 0
 fi
+
+# 長く使えるトークンをキーチェーンに置いてあれば使う (claude setup-token で作り、
+# security add-generic-password -s tsumugi-daily-claude -a "$USER" -w で保存する)。なければ claude のログインを使う
+token=$(security find-generic-password -s tsumugi-daily-claude -a "$USER" -w 2>/dev/null || true)
+[ -n "$token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$token"
 
 claude -p "$(cat Tools/daily/prompt.md)" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "TodoWrite" \
     "Bash(git:*)" "Bash(gh:*)" "Bash(swift:*)" "Bash(make:*)" "Bash(lake:*)" "Bash(cd:*)" \
-    "Bash(sh scripts/release.sh:*)" "Bash(sh scripts/file-issue.sh:*)" "Bash(sh scripts/release-check.sh:*)" \
+    "Bash(sh scripts/release.sh:*)" "Bash(sh scripts/release-check.sh:*)" \
     "Bash(python3 Tools/refactor/comments.py:*)" "Bash(python3 Tools/refactor/inventory.py:*)" \
     "Bash(python3 Tools/insights/guard.py:*)" "Bash(python3 Tools/release/check.py:*)" "Bash(python3 Tools/release/bump.py:*)" \
     "Bash(.build/release/tsumugi-cli:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(head:*)" "Bash(tail:*)" \
     "Bash(grep:*)" "Bash(wc:*)" "Bash(diff:*)" "Bash(mkdir:*)" \
   --output-format text
 status=$?
-cp build/insights/summary.json build/insights/last-summary.json 2>/dev/null
-shasum build/insights/summary.json | cut -d' ' -f1 > build/insights/last-summary
+if [ "$status" = 0 ]; then
+  shasum build/insights/summary.json | cut -d' ' -f1 > build/insights/last-summary
+else
+  echo "claude が失敗した。ログインが切れているなら、ターミナルで claude を開いて /login するか、上のトークンを置き直す"
+fi
 echo "== $(date) 終了 (claude の終了コード $status)"
