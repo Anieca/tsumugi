@@ -1,0 +1,14 @@
+{
+ "CLAUDE.md": 1298,
+ ".claude/skills/refactor/SKILL.md": 3035,
+ ".claude/skills/release/SKILL.md": 1425,
+ "spec/README.md": 333,
+ "README.md": 9964,
+ "docs/DESIGN.md": 34090,
+ "spec/TsumugiSpec/Composer.lean": 7533,
+ "spec/TsumugiSpec/Pins.lean": 9097,
+ "spec/TsumugiSpec/Proofs.lean": 12796,
+ "spec/TsumugiSpec/Session.lean": 5943,
+ "spec/TsumugiSpec/SessionProofs.lean": 11818,
+ "spec/TsumugiSpec/Table.lean": 4406
+}

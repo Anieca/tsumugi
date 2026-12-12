@@ -48,8 +48,18 @@ def bump(version):
     m = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[)", log, re.S | re.M)
     if not m or not m.group(1).strip():
         sys.exit("CHANGELOG の Unreleased が空")
+    unreleased = m.group(1)
+    decisions = re.search(r"^### 判断\n(.*?)(?=^### |\Z)", unreleased, re.S | re.M)
+    if not decisions or not re.search(r"^- \S", decisions.group(1), re.M):
+        sys.exit("CHANGELOG の Unreleased に「### 判断」がない (自分で決めたことと理由を 1 行ずつ書く)")
     if section(log, version) is not None:
         sys.exit(f"CHANGELOG に {version} の節がもうある")
+    rel = read("docs/releases.html")
+    if f'id="v{version}"' not in rel:
+        sys.exit(f'docs/releases.html に v{version} の記事 (id="v{version}") を先に書くこと')
+    article = rel.split(f'id="v{version}"', 1)[1].split("</article>", 1)[0]
+    if "### 破壊的変更" in unreleased and "破壊的変更" not in article:
+        sys.exit(f'CHANGELOG に破壊的変更がある: docs/releases.html の v{version} の記事にも <span class="kind chg">破壊的変更</span> で書くこと')
     log = log[:m.start(1)] + f"\n## [{version}] - {today}\n\n" + m.group(1).strip() + "\n\n" + log[m.end(1):]
     write("CHANGELOG.md", log)
 
@@ -63,9 +73,6 @@ def bump(version):
     index = re.sub(r"TSUMUGI_REF=v\d+\.\d+\.\d+", "TSUMUGI_REF=v" + version, index)
     write("docs/index.html", index)
 
-    rel = read("docs/releases.html")
-    if f'id="v{version}"' not in rel:
-        sys.exit(f'docs/releases.html に v{version} の記事 (id="v{version}") を先に書くこと')
     rel = re.sub(r"TSUMUGI_REF=v\d+\.\d+\.\d+", "TSUMUGI_REF=v" + version, rel)
     # 「最新」の印は、この版の記事だけに付ける
     parts = re.split(r'(<article class="release" id="v[^"]+">)', rel)

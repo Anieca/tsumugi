@@ -1,6 +1,6 @@
 #!/bin/sh
 # リリースしてよいかの検査。すべて通ったら build/release-check/passed に指紋を書く (Stop フックとリリースの手順が見る)。
-#   テスト → Lean の証明と期待値 → 打鍵シナリオ → 前の版との候補の比較 → 速さ
+#   テスト → Lean の証明と期待値 → コメントの数 → 打鍵シナリオ → 前の版との候補の比較 → 速さ
 # 結果は build/release-check/report.md。
 set -e
 cd "$(dirname "$0")/.."
@@ -20,6 +20,10 @@ step "Lean の証明と期待値"
 (cd spec && lake build > /dev/null && lake exe gen-vectors composer > vectors/composer.json && lake exe gen-vectors session > vectors/session.json)
 git diff --exit-code --quiet spec/vectors || { echo "- ✗ Lean のモデルから書き出した期待値がコミットしたものと違う (spec/vectors)" >> "$OUT/report.md"; exit 1; }
 echo "- Lean: 証明が通り、期待値はコミットしたものと同じ" >> "$OUT/report.md"
+
+step "コメント"
+python3 Tools/refactor/comments.py check | tee -a "$OUT/report.md" | tail -3
+python3 Tools/refactor/comments.py check > /dev/null || { echo "  - ✗ コメントを足すかわりに、名前・型・テスト・Lean の性質にする。残してよいのは // 外部: (外の事情) と // 根拠: (値の出どころ) だけ" >> "$OUT/report.md"; exit 1; }
 
 step "CLI のビルド"
 swift build -c release --product tsumugi-cli 2>&1 | tail -1

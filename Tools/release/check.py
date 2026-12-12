@@ -141,6 +141,9 @@ def compare():
     allowed = os.environ.get("RELEASE_CHECK_ALLOW_TOP") == "1"
     if (changed or split) and allowed:
         report("  - RELEASE_CHECK_ALLOW_TOP=1 なので通す (CHANGELOG の「判断」に理由を書くこと)")
+    elif changed or split:
+        report("  - ✗ 意図した変化なら、変わった例と理由を CHANGELOG の Unreleased の「### 判断」に書き、"
+               "RELEASE_CHECK_ALLOW_TOP=1 make release-check で通す。意図しないなら直す")
     return allowed or (changed == 0 and split == 0)
 
 
