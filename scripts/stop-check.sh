@@ -7,5 +7,5 @@ cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}" || exit 0
 [ -z "$(git status --porcelain -- Sources Tests spec Tools scripts Makefile Package.swift 2>/dev/null)" ] && exit 0
 [ "$(cat build/release-check/passed 2>/dev/null)" = "$(sh scripts/tree-hash.sh)" ] && exit 0
 cat <<'JSON'
-{"decision": "block", "reason": "コード・テスト・仕様を変えたが、いまの中身で make release-check が通っていない。make release-check を実行し、落ちたら直して通すこと。通ったら CLAUDE.md の手順でリリースまで進める。止まってよいのは CLAUDE.md の「人に戻すもの」(1.0.0 にするかどうか) だけ。"}
+{"decision": "block", "reason": "コード・テスト・仕様を変えたが、いまの中身で make release-check が通っていない。make release-check を実行し、落ちたら直して通すこと。通ったら CLAUDE.md の手順でリリースまで進める。人に戻すものはない (CLAUDE.md) ので、確認を求めて止まらない。"}
 JSON
