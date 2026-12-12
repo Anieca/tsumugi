@@ -1,0 +1,33 @@
+name: Release
+
+# 版のコミット (件名が「v<版>」で、Info.plist の版と同じもの) が main で CI を通ったら、タグと GitHub Release を作る。
+# 版を出すのは scripts/release.sh。こちらは CI が緑のときだけ動くので、赤のコミットからは版が出ない。
+# タグがもうあれば何もしない (手で出した版や、CI の再実行で二重に作らない)。
+# リリースノートのページ (docs/) は、版のコミットが main に入った時点で GitHub Pages が出している。
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: sh scripts/publish-release.sh "$SHA"
