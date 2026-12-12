@@ -1,6 +1,6 @@
 #!/bin/sh
 # リリースしてよいかの検査。すべて通ったら build/release-check/passed に指紋を書く (Stop フックとリリースの手順が見る)。
-#   テスト → Lean の証明と期待値 → コメントの数 → 打鍵シナリオ → 前の版との候補の比較 → 速さ
+#   テスト → Lean の証明と期待値 → コメントの数 → 公開の検査 → 打鍵シナリオ → 前の版との候補の比較 → 速さ
 # 結果は build/release-check/report.md。
 set -e
 cd "$(dirname "$0")/.."
@@ -24,6 +24,10 @@ echo "- Lean: 証明が通り、期待値はコミットしたものと同じ" >
 step "コメント"
 python3 Tools/refactor/comments.py check | tee -a "$OUT/report.md" | tail -3
 python3 Tools/refactor/comments.py check > /dev/null || { echo "  - ✗ コメントを足すかわりに、名前・型・テスト・Lean の性質にする。残してよいのは // 外部: (外の事情) と // 根拠: (値の出どころ) だけ" >> "$OUT/report.md"; exit 1; }
+
+step "公開の検査 (入力ログとの一致)"
+python3 Tools/insights/guard.py --diff "$(git describe --tags --abbrev=0)" | tee -a "$OUT/report.md"
+python3 Tools/insights/guard.py --diff "$(git describe --tags --abbrev=0)" > /dev/null || exit 1
 
 step "CLI のビルド"
 swift build -c release --product tsumugi-cli 2>&1 | tail -1

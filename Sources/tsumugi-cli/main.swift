@@ -252,6 +252,10 @@ case "keys":
             print(part)
         }
     }
+case "insights":
+    let support = UserModel.defaultURL().deletingLastPathComponent()
+    try Insights.run(dataDirectory: args.count > 1 ? URL(fileURLWithPath: args[1]) : support,
+                     outDirectory: URL(fileURLWithPath: root + "/build/insights"), converter: converter)
 case "eval":
     // 例: tsumugi-cli eval [-v] [コーパス]   先読みの省打鍵率と的中率
     let rest = args.dropFirst().filter { $0 != "-v" }
