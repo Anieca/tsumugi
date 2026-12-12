@@ -1,0 +1,16 @@
+# 打鍵シナリオ (プレイグラウンドでの手での確認の代わり)。LLM なし・語彙なしで tsumugi-cli type に流す。
+# 名前	環境変数 (k=v,… / -)	打鍵 (空白区切り。<pick:表記> はその候補まで Space で送る)	確かめること (commit= / commit^= 前方一致 / cand9= / segments=)
+main-9番目	-	main <space>	cand9=main
+main-選んで確定	-	main <space> <pick:main> <enter>	commit=main
+maindesu-9番目	-	maindesu <space>	cand9=maindesu
+maindesu-英単語の候補	-	maindesu <space> <pick:mainです> <enter>	commit=main です
+文節の境目をまたぐ	-	maindesu <space> <s-left> <s-left> <s-left> <pick:main> <enter>	commit=main です
+後ろの文節の英単語	-	konomainwo <space> <right> <pick:mainを> <enter>	commit=この main を
+後ろの文節の打鍵そのもの	-	konomainwo <space> <right> <pick:mainwo> <enter>	commit=この mainwo
+nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=main の
+選んでからEscで戻る	-	maindesu <space> <pick:mainです> <esc> <enter>	commit=まいんです
+英数キー	-	main <latin> desu <enter>	commit=main です
+覚えた語は自動で英字	TSUMUGI_WORDS=main	maindesu <enter>	commit=main です
+日本語だけ	-	kyouhaiitenkidesune <enter>	commit=今日はいい天気ですね
+識別子	-	konois_editablewo <enter>	commit=この is_editable を
+大文字ではじめた語	-	NYryokou <enter>	commit=NY 旅行

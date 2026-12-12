@@ -7,7 +7,8 @@ import TsumugiTypo
 //   tsumugi-cli convert <読み>...        辞書だけで変換 (上位 5 件)
 //   tsumugi-cli llm <読み> [左文脈]      LLM で変換し、ラティスで検証
 //   tsumugi-cli predict <読みの頭> [左文脈]  続きの予測 (生の出力と確率)
-//   tsumugi-cli type <ローマ字>          セッションに打鍵を流す
+//   tsumugi-cli type <ローマ字>          セッションに打鍵を流す (<pick:表記> でその候補まで送る)
+//   tsumugi-cli keys [コーパス]          コーパスの読みを英字だけの打鍵列にする
 //   tsumugi-cli eval [-v] [コーパス]     先読みの省打鍵率と的中率を測る
 //   tsumugi-cli proofread <ファイル>     確定済みの文を読み直して直しの提案を出す
 //   tsumugi-cli score text|kana [-v] <文>...  文の自然さ (対数確率) を出す
@@ -205,12 +206,31 @@ case "type":
         var line = "  [" + v.segments.enumerated().map { $0.offset == v.focus ? "【\($0.element)】" : $0.element }.joined(separator: "|") + "]"
         if let g = v.ghost { line += "   ⇥ \(g.text) (\(g.source))" }
         if !v.candidates.isEmpty { line += "   候補: " + v.candidates.prefix(9).enumerated().map { ($0.offset == v.candidateIndex ? "*" : "") + $0.element }.joined(separator: " ") }
+        // 最初のページより後ろにある英字の候補 (かなになった文節から英字へ戻すもの) は、位置を添えて出す
+        let later = v.candidates.enumerated().dropFirst(9).filter { $0.element.contains(where: { $0.isASCII && $0.isLetter }) }
+        if !later.isEmpty { line += "  … 全 \(v.candidates.count) 件、英字: " + later.map { "\($0.offset + 1)番目 \($0.element)" }.joined(separator: ", ") }
         print(line)
     }
     let named: [String: Key] = ["<space>": .space, "<enter>": .enter, "<tab>": .tab, "<esc>": .escape, "<bs>": .backspace,
                                 "<left>": .left, "<right>": .right, "<s-left>": .shiftLeft, "<s-right>": .shiftRight,
                                 "<kata>": .katakana, "<hira>": .hiragana, "<latin>": .latin, "<up>": .up, "<down>": .down]
     for token in args.dropFirst() {
+        if token.hasPrefix("<pick:"), token.hasSuffix(">") {
+            // <pick:表記> 候補選択中に、その表記の候補まで Space で送る (見つからなければ終了コード 1)
+            // 自動で入る空白 (␣ は先頭の空白の印) は比べない
+            func bare(_ t: String) -> String { t.filter { $0 != " " && $0 != "␣" } }
+            let want = bare(String(token.dropFirst(6).dropLast()))
+            func current() -> String? {
+                let v = session.view
+                return v.candidates.indices.contains(v.candidateIndex) ? bare(v.candidates[v.candidateIndex]) : nil
+            }
+            var n = 0
+            while current() != want, n < 200 { session.handle(.space); n += 1 }
+            print(token)
+            show()
+            if current() != want { print("  ✗ 候補に \(want) がない"); exit(1) }
+            continue
+        }
         if let k = named[token] {
             let t = ms { session.handle(k) }
             print("\(token) [\(String(format: "%.0f", t))ms]")
@@ -220,6 +240,16 @@ case "type":
             for c in token { worst = max(worst, ms { session.handle(.char(c)) }) }
             print("\(token) [max \(String(format: "%.0f", worst))ms/key]")
             show()
+        }
+    }
+case "keys":
+    // 例: tsumugi-cli keys [コーパス]   コーパスの読みを、句読点で区切った英字だけの打鍵列にして 1 行ずつ出す
+    let path = args.count > 1 ? args[1] : root + "/Tools/eval/corpus.tsv"
+    for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
+        let cols = line.split(separator: "\t")
+        guard cols.count == 2 else { continue }
+        for part in Romaji.keys(for: String(cols[1])).split(whereSeparator: { !($0.isASCII && $0.isLetter) }) where part.count >= 2 {
+            print(part)
         }
     }
 case "eval":
