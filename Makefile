@@ -1,4 +1,4 @@
-.PHONY: all data llama typo-model dict build test spec release-check app install uninstall playground clean
+.PHONY: all data llama typo-model dict build test spec release-check ci app install uninstall playground clean
 
 all: app
 
@@ -28,6 +28,9 @@ spec:            ## Lean の仕様を検査し、Swift と突き合わせる期�
 
 release-check: dict ## リリース前の検査 (テスト・Lean・打鍵シナリオ・前の版との候補の比較・速さ)
 	sh scripts/release-check.sh
+
+ci: dict         ## CI (GitHub Actions の macOS) で回す分の release-check
+	sh scripts/release-check.sh --ci
 
 app: dict        ## build/Tsumugi.app を作る
 	sh scripts/build-app.sh

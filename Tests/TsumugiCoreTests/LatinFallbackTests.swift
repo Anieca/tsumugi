@@ -44,15 +44,15 @@ final class LatinFallbackTests: XCTestCase {
 
     private func keys(_ s: Session, _ r: Range<Int>) -> String { String(Array(s.rawKeys)[r]) }
 
+    private static func chars(_ text: String) -> [Key] { text.map(Key.char) }
+
     func testKeyRangesTileTheInput() throws {
-        let cases: [[Key]] = [
+        let typed: [String] = [
             "main", "kitte", "konnnichiha", "kon'ya", "ko-hi-", "kyakka", "Tabdenaosu", "NYryokou",
             "dskdesu", "maindesu", "konomainwo", "sinbun", "gakkou", "uvxwotukau",
-        ].map { $0.map { Key.char($0) } } + [
-            "mainx".map { Key.char($0) } + [.backspace] + "desu".map { Key.char($0) },
-            "kya".map { Key.char($0) } + [.backspace] + "a".map { Key.char($0) },
-            "ds".map { Key.char($0) } + [.backspace] + "e".map { Key.char($0) },
         ]
+        let retyped: [(before: String, after: String)] = [("mainx", "desu"), ("kya", "a"), ("ds", "e")]
+        let cases: [[Key]] = typed.map(Self.chars) + retyped.map { Self.chars($0.before) + [Key.backspace] + Self.chars($0.after) }
         for ops in cases {
             (session, _, _) = makeSession(systemWords: true)
             for k in ops { session.handle(k) }

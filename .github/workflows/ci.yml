@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
 
+# 検査の中身は scripts/release-check.sh に置き、ここはそれを呼ぶだけにする (手元の make release-check とずらさない)。
+# 版は CI が緑のコミットからしか出さない (scripts/release.sh が scripts/ci-status.sh で待つ)。
 jobs:
   spec:
     runs-on: ubuntu-latest
@@ -18,16 +20,25 @@ jobs:
         with:
           path: ~/.elan/toolchains
           key: lean-${{ hashFiles('spec/lean-toolchain') }}
-      # 証明を検査し、コミットしてある期待値がいまのモデルから書き出したものと同じかを確かめる
       - name: Check proofs and vectors
-        run: |
-          make spec
-          git diff --exit-code spec/vectors
+        run: sh scripts/release-check.sh --only lean
 
   build-and-test:
-    runs-on: macos-15
+    # macos-15 は README の「Xcode (Swift 5.9 以降)」に近い古めのコンパイラ、macos-26 は開発に使う Mac と同じ世代。
+    # 手元の新しいコンパイラだけで通るもの (型の推論が古いコンパイラで時間切れになる式など) をここで止める。
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers -productVersion
+          xcodebuild -version
+          swift --version
 
       # 辞書・モデル・llama.cpp は大きいので、版を決めているファイルが変わらない限り使い回す
       - uses: actions/cache@v4
@@ -39,13 +50,22 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: vendor/llama
-          key: llama-${{ runner.os }}-${{ hashFiles('scripts/llama.commit', 'scripts/llama-zenz.patch', 'scripts/build-llama.sh') }}
+          key: llama-${{ matrix.os }}-${{ hashFiles('scripts/llama.commit', 'scripts/llama-zenz.patch', 'scripts/build-llama.sh') }}
 
       - name: Download dictionary and model
         run: make data
       - name: Build llama.cpp
-        run: 'make llama'
-      - name: Test
-        run: make test
+        run: make llama
+      - name: release-check (CI)
+        run: make ci
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-check-${{ matrix.os }}
+          path: |
+            build/release-check/report.md
+            build/release-check/test.log
+          if-no-files-found: ignore
       - name: Build input method app
         run: make app
