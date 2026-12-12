@@ -1,30 +1,19 @@
 import Foundation
 
-/// 読み直しに使う採点役 (LLM)。
 public protocol ProofreadScorer: AnyObject {
-    /// 読み全体を、左文脈を踏まえて変換し直す。
     func reconvert(reading: String, leftContext: String, isCancelled: () -> Bool) -> String?
-    /// 読みがその表記に変換される確からしさ (対数確率)。
     func logProbability(surface: String, reading: String, leftContext: String) -> Float?
-    /// 文章そのものの自然さ (対数確率)。
     func logProbability(text: String, leftContext: String) -> Float?
 }
 
-/// 確定済みの文章への直しの提案 1 件。
 public struct Correction: Equatable {
-    /// 表示用: 直す前と直した後 (どこの話かわかるよう、前後 1 文字を添える)。
     public var from: String
     public var to: String
-    /// 直す箇所の先頭からカーソルまでの、いまの文章。入力先を書き換える前に、これと一致するか確かめる。
     public var tail: String
-    /// 同じ範囲の、直した後の文章。
     public var fixedTail: String
-    /// 読みに対する確からしさが、直すとどれだけ上がるか。
     public var gain: Float
-    /// 文章としての自然さが、直すとどれだけ上がるか。
     public var textGain: Float
 
-    /// 同じ提案かどうかを見分ける鍵 (見送った提案を覚えるのに使う)。
     public var key: String { from + "→" + to }
 
     public init(from: String, to: String, tail: String, fixedTail: String, gain: Float, textGain: Float = 0) {
@@ -37,29 +26,17 @@ public struct Correction: Equatable {
     }
 }
 
-/// 直しを入力先へ入れる手順。範囲を指定した置き換えと、そのあとにふつうの確定として入れる分に分ける。
 public struct CorrectionEdit: Equatable {
-    /// 置き換える範囲を、直す箇所の手前へ何文字広げるか (0〜2)。
     public var extend: Int
-    /// 範囲を指定して置き換える文字列。空にはしない。
     public var ranged: String
-    /// そのあと、範囲の指定なしで入れる文字列。2 文字か、空。
     public var plain: String
 }
 
 extension Correction {
-    /// 入力先へ入れる手順を決める。Chromium 系のアプリ (Electron) の実機で確かめた 3 つの癖に合わせている。
     ///
-    /// 1. 範囲を指定した置き換えだけだと「入力メソッドはこのキーを使わなかった」とみなされ、Tab がアプリ側でも
-    ///    処理される (フォーカスが隣へ移る)。範囲の指定なしで入れた文字があると、そうならない。
-    /// 2. ただし、範囲の指定なしで入れるのが 1 文字だと、ふつうの打鍵として扱われて 1 と同じことになり、
-    ///    その 1 文字も失われる。2 文字以上なら確定として扱われる。
-    /// 3. 範囲を指定するほうが空文字列だと、何も消さない (直した文字が後ろに足されるだけになる)。
     ///
-    /// そこで「範囲を指定して 1 文字以上」+「指定なしで 2 文字」の形にする。直したあとが 3 文字に満たないときは、
-    /// 手前の文字を巻き込んで同じ文字に置き換える。巻き込める文字がなければ、範囲の指定だけで入れる
-    /// (文章は正しく直る。Tab がアプリへ渡るのは避けられない)。
-    /// - Parameter before: 直す箇所の直前の文章 (末尾の 2 文字まで使う)。
+    // 外部: Chromium 系のアプリ (Electron) では、範囲を指定した置き換えだけだと Tab がアプリにも渡ってフォーカスが移る。範囲の指定なしで 2 文字以上入れると渡らない
+    // 外部: 同じアプリで、範囲の指定なしで入れるのが 1 文字だとふつうの打鍵として扱われて失われ、範囲を指定する側が空文字列だと何も消えない
     public func edit(before: String) -> CorrectionEdit {
         let fixed = Array(fixedTail)
         let need = max(0, 3 - fixed.count)
@@ -70,7 +47,6 @@ extension Correction {
         return CorrectionEdit(extend: need, ranged: String(all.dropLast(2)), plain: String(all.suffix(2)))
     }
 
-    /// 直すと書き換わる、元の文章の中の範囲 (文字の位置)。tail は文章の末尾と一致している前提。
     func changedRange(in text: String) -> Range<Int>? {
         let t = Array(tail), f = Array(fixedTail)
         let start = text.count - t.count
@@ -82,7 +58,6 @@ extension Correction {
         return (start + p)..<max(start + p, text.count - q)
     }
 
-    /// 書き換わる範囲が、文章の中のどれかの語 (自分で選んで覚えさせた語) にかかるか。
     public func touches(_ terms: Set<String>, in text: String) -> Bool {
         guard !terms.isEmpty, let changed = changedRange(in: text) else { return false }
         let chars = Array(text)
@@ -90,7 +65,6 @@ extension Correction {
             let w = Array(term)
             guard w.count >= 2, w.count <= chars.count else { continue }
             for i in 0...(chars.count - w.count) where chars[i] == w[0] && Array(chars[i..<(i + w.count)]) == w {
-                // 空の範囲 (文字を足すだけの直し) は、語の内側に足すときだけかかるとみなす
                 if changed.isEmpty ? (i < changed.lowerBound && changed.lowerBound < i + w.count) : changed.overlaps(i..<(i + w.count)) { return true }
             }
         }
@@ -98,19 +72,13 @@ extension Correction {
     }
 }
 
-/// 確定した文を、文全体の読みでもう一度変換し直し、そのほうがはっきり確からしい箇所を直しとして挙げる。
 ///
-/// 打っている最中の変換は、その時点までの読みしか知らない。句ごとに確定していくと、あとに続く言葉で
-/// 決まるはずの同音異義語 (仕様率 / 使用率) を取り違えたままになる。文がまとまってから読み直せば拾える。
-/// 助詞の誤りや言い回しには手を出さない (意味を変えてしまうため)。
 public final class Proofreader {
     private let converter: Converter
     private let scorer: ProofreadScorer
 
-    /// 読みに対する確からしさの伸び (対数) がこれ以上で、
+    // 根拠: 2 つのしきい値は、自分の過去の文章 538 文で、提案 16 件のうち誤提案 3 件・表記の好み 3 件に収まった値 (docs/DESIGN.md)
     public var minimumGain: Float = 3
-    /// かつ文章としての自然さの伸びもこれ以上のときだけ提案する。
-    /// 自分の過去の文章 538 文で、提案 16 件のうち誤提案 3 件・表記の好み 3 件に収まった値 (docs/DESIGN.md)。
     public var minimumTextGain: Float = 2
 
     private var cache: [String: [Found]] = [:]
@@ -122,22 +90,16 @@ public final class Proofreader {
     }
 
     private struct Found {
-        var range: Range<Int>      // 一続きの日本語 (run) の中での位置
+        var range: Range<Int>
         var replacement: String
         var gain: Float
         var textGain: Float
     }
 
     private static let terminators: Set<Character> = ["。", "！", "？", "!", "?", "\n", "\r"]
-    /// 一度に読み直す長さの上限 (文字)。
     private static let maxSentence = 120
-    /// 入力先から読める文脈の長さ。これ以上あるときは、先頭の語が途中で切れているかもしれない。
     private static let contextLimit = 290
 
-    /// カーソルより前の文章のうち、最後の文を読み直す。
-    /// - Parameter ignoring: 提案しない直しの鍵 (`Correction.key`)。
-    /// - Returns: いちばん確からしい直し。なければ nil。
-    /// - Parameter keeping: 自分で選んで覚えさせた語。そこを書き換える直しは出さない (業務の用語を一般の語に直さない)。
     public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [], keeping: Set<String> = [],
                       isCancelled: () -> Bool = { false }) -> Correction? {
         candidates(text, startsMidway: startsMidway, isCancelled: isCancelled)
@@ -145,8 +107,6 @@ public final class Proofreader {
             .max { $0.gain < $1.gain }
     }
 
-    /// 最後の文の、変換し直すと変わる箇所すべて (しきい値で絞る前)。計測用にも使う。
-    /// - Parameter startsMidway: 文章が入力欄の途中から始まっている (先頭の語が切れているかもしれない)。
     public func candidates(_ text: String, startsMidway: Bool = false, isCancelled: () -> Bool = { false }) -> [Correction] {
         let chars = Array(text)
         var end = chars.count
@@ -163,8 +123,8 @@ public final class Proofreader {
             var j = i
             while j < end, Self.isJapanese(chars[j]) { j += 1 }
             defer { i = j; first = false }
-            // 途中から始まっている語は読みを取り違えるので見ない
-            if first && cutMidway && i == start { continue }
+            let headMayBeCutOff = first && cutMidway && i == start
+            if headMayBeCutOff { continue }
             guard j - i >= 3 else { continue }
             if isCancelled() { return [] }
             let run = Array(chars[i..<j])
@@ -188,7 +148,7 @@ public final class Proofreader {
         let hit = cache[key]
         lock.unlock()
         if let hit { return hit }
-        guard let result = evaluate(run: run, left: left, isCancelled: isCancelled) else { return [] }  // 中断時は覚えない
+        guard let result = evaluate(run: run, left: left, isCancelled: isCancelled) else { return [] }
         lock.lock()
         if cache.count > 300 { cache.removeAll() }
         cache[key] = result
@@ -196,7 +156,6 @@ public final class Proofreader {
         return result
     }
 
-    /// - Returns: 中断されたら nil。
     private func evaluate(run: String, left: String, isCancelled: () -> Bool) -> [Found]? {
         let reading = Self.reading(of: run)
         guard !reading.isEmpty, reading.allSatisfy({ $0.isKana }) else { return [] }
@@ -219,14 +178,11 @@ public final class Proofreader {
         return out
     }
 
-    // MARK: 部品
-
     static func isJapanese(_ c: Character) -> Bool {
         guard let v = c.unicodeScalars.first?.value else { return false }
         return (0x3041...0x309F).contains(v) || (0x30A0...0x30FF).contains(v) || (0x4E00...0x9FFF).contains(v) || v == 0x3005
     }
 
-    /// 文章の読み (ひらがな) を推定する。確定済みの文章には読みが残っていないので、OS の形態素解析に尋ねる。
     public static func reading(of text: String) -> String {
         let ns = text as NSString
         let tok = CFStringTokenizerCreate(nil, ns, CFRangeMake(0, ns.length), kCFStringTokenizerUnitWordBoundary,
@@ -256,7 +212,6 @@ public final class Proofreader {
         var replacement: String
     }
 
-    /// a を b に変えるための、連続した置き換えの一覧 (文字単位の最長共通部分列による)。
     static func hunks(_ a: [Character], _ b: [Character]) -> [Hunk] {
         let n = a.count, m = b.count
         var dp = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)

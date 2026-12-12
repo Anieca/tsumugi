@@ -14,6 +14,9 @@ enum Insights {
         "katakana": "選び直した語がカタカナ (辞書の 1 番目は別の表記)",
         "unknown-word": "選び直した語が辞書の候補にない",
         "homophone": "選び直した語は候補にあるが 1 番目ではない (同音の取り違え)",
+        "width": "全角と半角・記号の形を選び直した (変換の誤りではない)",
+        "short-reading": "一字の読みで選び直した (文節を伸び縮みさせた名残り。変換の誤りとは限らない)",
+        "spelling-preference": "ひらがなと漢字の書き分けを選び直した (好みの表記)",
         "latin-false-positive": "英字にされた語を、かなに直した",
         "retype-after-commit": "確定した直後に消して打ち直した",
     ]
@@ -30,10 +33,7 @@ enum Insights {
                 let candidates = converter.segmentCandidates(reading, limit: 60).map(\.surface)
                 let top = candidates.first ?? ""
                 guard top != surface else { continue }
-                let category: String
-                if surface.allSatisfy({ $0.isKatakanaOrMark }) { category = "katakana" }
-                else if !candidates.contains(surface) { category = "unknown-word" }
-                else { category = "homophone" }
+                let category = CorrectionKind.classify(reading: reading, chosen: surface, top: top, candidates: candidates).rawValue
                 findings.append(Finding(category: category, reading: reading, chosen: surface, top: top, count: best["count"] as? Double ?? 1))
             }
         }
@@ -54,7 +54,8 @@ enum Insights {
         var local = "# 入力ログの分析 \(day) (この Mac の中だけ。公開しない)\n"
         for (key, title) in categories.sorted(by: { $0.key < $1.key }) {
             let items = findings.filter { $0.category == key }.sorted { $0.count > $1.count }
-            summary.append(["category": key, "title": title, "count": items.count, "weight": items.reduce(0) { $0 + $1.count }])
+            let miss = CorrectionKind(rawValue: key)?.isConversionMiss ?? ["latin-false-positive", "retype-after-commit"].contains(key)
+            summary.append(["category": key, "title": title, "count": items.count, "weight": items.reduce(0) { $0 + $1.count }, "miss": miss])
             local += "\n## \(key): \(title) — \(items.count) 件\n"
             for f in items.prefix(30) { local += "- \(f.reading) → \(f.chosen) (1 番目: \(f.top)、\(Int(f.count)) 回)\n" }
         }
@@ -95,9 +96,3 @@ enum Insights {
     }
 }
 
-private extension Character {
-    var isKatakanaOrMark: Bool {
-        guard let v = unicodeScalars.first?.value else { return false }
-        return (0x30A0...0x30FF).contains(v)
-    }
-}

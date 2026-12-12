@@ -2,7 +2,6 @@
  "Sources/TsumugiCore/Converter.swift": 27,
  "Sources/TsumugiCore/GrammarChecker.swift": 29,
  "Sources/TsumugiCore/NeuralAssist.swift": 11,
- "Sources/TsumugiCore/Proofreader.swift": 50,
  "Sources/TsumugiCore/Spacing.swift": 19,
  "Sources/TsumugiCore/SystemDictionary.swift": 11,
  "Sources/TsumugiCore/UserModel.swift": 37,

@@ -47,6 +47,11 @@ final class ProofreaderTests: XCTestCase {
         XCTAssertEqual(h("同じ", "同じ"), [])
     }
 
+    func testWordCutOffAtStartOfFieldIsNotChecked() {
+        XCTAssertNotNil(proofreader.check("の仕様率を見たい"))
+        XCTAssertNil(proofreader.check("の仕様率を見たい", startsMidway: true))
+    }
+
     func testSuggestsHomophoneFix() {
         let c = proofreader.check("前の文です。CPUの仕様率を見たい")
         XCTAssertEqual(c?.from, "の仕様率")
