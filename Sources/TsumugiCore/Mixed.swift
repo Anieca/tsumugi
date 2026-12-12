@@ -447,6 +447,23 @@ public final class MixedSegmenter {
         return j
     }
 
+    /// 英単語とみなせる綴りか (語彙・OS 付属の単語表・その活用形)。小文字で渡す。
+    public func isWordLike(_ lower: String) -> Bool { lower.count >= 2 && wordCost(lower) != nil }
+
+    /// 切り分けの費用 (小さいほど確からしい)。英字の区間は英単語とみなす費用、かなの区間は辞書で変換したときの費用。
+    /// 候補の並べ順にだけ使う。
+    public func cost(of plan: MixedPlan) -> Double {
+        var total = 0.0
+        for piece in plan.pieces {
+            if piece.isEnglish {
+                total += wordCost(piece.raw.lowercased()) ?? (switchCost + unknownBase + unknownPer * Double(piece.raw.count))
+            } else {
+                total += conversion(piece.text).map { Double($0.cost) } ?? 20000
+            }
+        }
+        return total
+    }
+
     /// 「末尾は英単語だ」と指定されたときの、語のはじまりの候補 (確からしい順)。
     public func tailStarts(raw: String, pins: [Range<Int>] = []) -> [Int] {
         let chars = Array(raw)

@@ -102,6 +102,8 @@ public struct Composer: Equatable {
     public var kana: String { units.map(\.kana).joined() }
     /// 打鍵そのまま (英数変換用)。
     public var raw: String { units.map(\.raw).joined() + pending }
+    /// かなと、そのかなになった打鍵の組 (先頭から順に)。文節がどの打鍵から来たかを求めるのに使う。
+    var unitPieces: [(kana: String, raw: String)] { units.map { ($0.kana, $0.raw) } }
 
     /// 大文字を打つと、その未確定文字列の間は英字をそのまま入力する (例: "Apple")。
     private var latinMode = false

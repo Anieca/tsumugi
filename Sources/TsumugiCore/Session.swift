@@ -98,6 +98,14 @@ public final class Session {
     private var candidates: [Segment] = []
     /// 候補のうち、打ったとおりの英字で入力全体を置き換えるもの (F10 と同じ) の位置。
     private var wholeRawIndex: Int?
+    /// 候補のうち、英字の区間を指定するもの (候補の位置 → 指定する区間と、選んだときの指定全体)。
+    /// かなになった文節から英字へ戻すためのもの。選ぶと英数キーで区間を指定したのと同じになる。
+    private var latinOptions: [Int: (span: Range<Int>, pins: [Range<Int>])] = [:]
+    /// 候補を読み込んだときの状態。候補を選ぶたびにここから選び直す
+    /// (英字の候補で文節を切り直したあとも、同じ候補の一覧を順に送れるように)。
+    private var candidateBase: (segments: [Segment], explicit: [Bool], focus: Int, pins: [Range<Int>])?
+    /// 候補選択に入る前の指定 (Esc で戻すため)。
+    private var pinsBeforeSelecting: [Range<Int>] = []
     /// いま確定する英単語のうち、自分で英字と示さず、切り分けで英字になったもの (小文字)。
     private var autoLatin: [String] = []
     /// 直前の確定に入っていた、切り分けで英字になった語と、確定した文章の末尾からその語の終わりまでの字数。
@@ -136,10 +144,11 @@ public final class Session {
         case .selecting:
             v.segments = spaced(segments)
             v.focus = focus
+            let base = candidateBase.map { ($0.segments, $0.focus) } ?? (segments, focus)
             v.candidates = candidates.map { c -> String in
-                var segs = segments
-                segs[focus] = c
-                let shown = spaced(segs)[focus]
+                var segs = base.0
+                segs[base.1] = c
+                let shown = spaced(segs)[base.1]
                 // 先頭の空白は候補の一覧では見えないので、印にして出す
                 return shown.hasPrefix(" ") ? "␣" + shown.dropFirst() : shown
             }
@@ -161,6 +170,24 @@ public final class Session {
     }
     /// 直前の確定でつないだ文節の読み (テスト用)。
     private(set) var lastCommittedReading = ""
+
+    // MARK: テスト用の見え方
+
+    /// 候補選択中の文節 (残しておいた変換を含む)。
+    var selectionSegments: [Segment] { segments }
+    /// 候補選択中の文節のうち、残しておいた変換から来た数 (その後ろが、いま打った分)。
+    var ownSegmentStart: Int { heldInSelection }
+    /// いま打った分の打鍵列。
+    var rawKeys: String { composer.raw }
+    /// 英字だと指定された区間 (英数キーで示したものと、候補で英字を選んだもの)。
+    var pinnedRanges: [Range<Int>] { pins }
+    /// 候補のうち英字の区間を指定するものの、候補の位置 → 区間。
+    var latinCandidateSpans: [Int: Range<Int>] { latinOptions.mapValues(\.span) }
+
+    /// いま打った分の文節ごとの、打鍵列の中の区間。つなぐと打鍵列全体になる。対応が取れなければ nil。
+    func ownKeyRanges() -> [Range<Int>]? {
+        Self.keyRanges(Array(segments.dropFirst(heldInSelection)), raw: Array(composer.raw))
+    }
 
     // MARK: 空白
 
@@ -425,9 +452,11 @@ public final class Session {
         case .enter:
             commitSelection()
         case .escape, .backspace:
-            // 変換前の入力中の状態に戻る
+            // 変換前の入力中の状態に戻る (候補で英字を選んで指定した区間も取り消す)
             mode = .composing
             held = heldBeforeSelecting
+            pins = pinsBeforeSelecting
+            pinCycle = nil
             refreshComposition()
         case .hiragana, .katakana, .latin:
             transliterate(key)
@@ -633,6 +662,7 @@ public final class Session {
         ghost = nil
         mode = .selecting
         heldBeforeSelecting = held
+        pinsBeforeSelecting = pins
         heldInSelection = held.count
         segments = held + live
         held = []
@@ -645,6 +675,8 @@ public final class Session {
     private func loadCandidates() {
         guard focus < segments.count else { return }
         let current = segments[focus]
+        candidateBase = (segments, explicit, focus, pins)
+        latinOptions = [:]
         if Self.isLatin(current) {
             // 英単語: 表記の違いと、かなとして変換したもの
             let raw = current.reading
@@ -680,7 +712,128 @@ public final class Session {
         candidates = list
         candidateIndex = 0
         addSpacingVariant()
+        addLatinOptions()
         addWholeRaw()
+    }
+
+    /// かなの文節に、その文節の打鍵から作れる英字を候補として足す (英字の文節にかなの候補を出すのと対称に)。
+    /// 文節の打鍵そのもの (打ったとおりの英字) を最初のページの最後に、文節 (と、その次の文節にまたがる部分) の打鍵のうち
+    /// 英単語らしい区間を確からしい順に 2 つまで、候補の後ろに出す。上位 8 つの変換は変わらない。費用は並べ順にだけ使う。
+    private func addLatinOptions() {
+        guard let mixed, !directInput, focus >= heldInSelection, focus < segments.count else { return }
+        let raw = Array(composer.raw)
+        guard let ranges = Self.keyRanges(Array(segments.dropFirst(heldInSelection)), raw: raw) else { return }
+        let k = focus - heldInSelection
+        let r = ranges[k]
+        func letters(_ x: Range<Int>) -> Bool { raw[x].allSatisfy { $0.isASCII && $0.isLetter } }
+        guard !r.isEmpty, letters(r) else { return }
+        // 文節の境目をまたぐ語 (まい｜んです の main) のため、次の文節の打鍵まで見る
+        var window = r
+        if k + 1 < ranges.count, !ranges[k + 1].isEmpty, letters(ranges[k + 1]) { window = r.lowerBound..<ranges[k + 1].upperBound }
+        let lower = raw.map { Character($0.lowercased()) }
+        var spans: [Range<Int>] = []
+        for lo in window.lowerBound..<r.upperBound {
+            for hi in (lo + 2)...max(lo + 2, min(window.upperBound, lo + 20)) where hi <= window.upperBound && hi > r.lowerBound {
+                if mixed.isWordLike(String(lower[lo..<hi])) { spans.append(lo..<hi) }
+            }
+        }
+        let rawText = String(raw)
+        var options: [(span: Range<Int>, pins: [Range<Int>], surface: String, cost: Double)] = []
+        for span in [r] + spans where !options.contains(where: { $0.span == span }) {
+            let newPins = pins.filter { !$0.overlaps(span) } + [span]
+            guard let plan = mixed.plan(raw: rawText, pins: newPins, final: true) else { continue }
+            let segs = segments(for: plan)
+            guard let newRanges = Self.keyRanges(segs, raw: raw) else { continue }
+            // この文節の場所に見える表記: 切り直した文節のうち、この文節か指定する区間に重なるもの
+            let cover = min(r.lowerBound, span.lowerBound)..<max(r.upperBound, span.upperBound)
+            let surface = zip(segs, newRanges).filter { $0.1.overlaps(cover) }.map(\.0.surface).joined()
+            options.append((span, newPins, surface, mixed.cost(of: plan)))
+        }
+        guard let asTyped = options.first(where: { $0.span == r }) else { return }
+        // 打ったとおりの英字 (この文節の打鍵そのもの) は、費用によらず最初のページの最後 (9 番目。候補が少なければ末尾) に置く。
+        // 英単語らしい区間は確からしい 2 つまでを、そのあとに置く (単語表の珍しい語や活用形の当てはめ: ま|indes|う、maind|エス を並べない)
+        let words = options.filter { $0.span != r }.sorted { $0.cost < $1.cost }.prefix(2)
+        let unk = converter.dictionary.unknownId
+        func make(_ o: (span: Range<Int>, pins: [Range<Int>], surface: String, cost: Double)) -> Segment {
+            Segment(reading: segments[focus].reading, surface: o.surface, lid: unk, rid: unk, cost: 6000)
+        }
+        var added: [(Segment, (span: Range<Int>, pins: [Range<Int>]))] = []
+        for o in [asTyped] + words where !candidates.contains(where: { $0.surface == o.surface }) && !added.contains(where: { $0.0.surface == o.surface }) {
+            added.append((make(o), (o.span, o.pins)))
+        }
+        guard !added.isEmpty else { return }
+        var list = candidates
+        var at = min(Self.candidatesPerPage - 1, list.count)
+        if added[0].1.span == r {
+            list.insert(added[0].0, at: at)
+            latinOptions[at] = added[0].1
+            added.removeFirst()
+        }
+        at = list.count
+        for (seg, option) in added {
+            latinOptions[at] = option
+            list.append(seg)
+            at += 1
+        }
+        candidates = list
+    }
+
+    /// 候補の 1 ページの数 (数字キーで選べる数)。
+    static let candidatesPerPage = 9
+
+    /// 文節ごとの、打鍵列の中の区間。英字の文節は読みが打鍵そのもの。続いたかなの文節は、その打鍵をかなにしたものが
+    /// 読みをつないだものになる区間を探し、かなと打鍵の組 (Composer の単位) の境目で文節ごとに分ける。
+    /// 単位の途中で文節が切れていたら (き|ゃ)、その単位は前の文節に入れる。対応が取れなければ nil。
+    static func keyRanges(_ segs: [Segment], raw: [Character]) -> [Range<Int>]? {
+        var out: [Range<Int>] = []
+        var at = 0
+        var i = 0
+        while i < segs.count {
+            if isLatin(segs[i]) {
+                let word = Array(segs[i].reading)
+                guard at + word.count <= raw.count, Array(raw[at..<(at + word.count)]) == word else { return nil }
+                out.append(at..<(at + word.count))
+                at += word.count
+                i += 1
+                continue
+            }
+            var j = i
+            while j < segs.count, !isLatin(segs[j]) { j += 1 }
+            let target = segs[i..<j].map(\.reading).joined()
+            let next = j < segs.count ? Array(segs[j].reading) : nil
+            var c = Composer()
+            var e = at
+            var found: (end: Int, units: [(kana: String, raw: String)])?
+            while e < raw.count {
+                c.input(raw[e])
+                e += 1
+                var f = c
+                f.flush()
+                guard f.kana.count <= target.count + 2 else { break }
+                guard f.kana == target else { continue }
+                let fits = next.map { n in e + n.count <= raw.count && Array(raw[e..<(e + n.count)]) == n } ?? (e == raw.count)
+                if fits { found = (e, f.unitPieces); break }
+            }
+            guard let found else { return nil }
+            // 文節の終わり (かなの字数) ごとに、そこまでに始まった単位の打鍵を数える
+            var unitIndex = 0, kanaAt = 0, rawAt = at
+            var kanaEnd = 0
+            for k in i..<(j - 1) {
+                kanaEnd += segs[k].reading.count
+                let start = rawAt
+                while unitIndex < found.units.count, kanaAt < kanaEnd {
+                    kanaAt += found.units[unitIndex].kana.count
+                    rawAt += found.units[unitIndex].raw.count
+                    unitIndex += 1
+                }
+                out.append(start..<rawAt)
+            }
+            out.append(rawAt..<found.end)
+            at = found.end
+            i = j
+        }
+        guard at == raw.count else { return nil }
+        return out
     }
 
     /// 英字・数字・記号を打った入力では、打ったとおりの英字 (F10 と同じもの) を、いま打った分の先頭の文節の最後の候補に出す。
@@ -716,6 +869,27 @@ public final class Session {
     }
 
     private func select(_ index: Int) {
+        // 候補を読み込んだときの状態から選び直す (前に選んだ英字の候補で切り直した文節を戻す)
+        if let base = candidateBase, segments.count != base.segments.count || pins != base.pins {
+            segments = base.segments
+            explicit = base.explicit
+            focus = base.focus
+            pins = base.pins
+        }
+        if let option = latinOptions[index] {
+            // 英数キーで区間を指定したのと同じ: 指定を足して切り分け直す。英字の文節にいる
+            candidateIndex = index
+            pins = option.pins
+            pinCycle = nil
+            guard let mixed, let plan = mixed.plan(raw: composer.raw, pins: pins, final: true) else { return }
+            mixedPlan = plan
+            let segs = segments(for: plan)
+            segments = Array(segments[..<heldInSelection]) + segs
+            explicit = Array(explicit[..<heldInSelection]) + Array(repeating: false, count: segs.count)
+            let ranges = Self.keyRanges(segs, raw: Array(composer.raw)) ?? []
+            focus = heldInSelection + (ranges.firstIndex { $0.contains(option.span.lowerBound) } ?? 0)
+            return
+        }
         if index == wholeRawIndex {
             // 入力全体を打ったとおりの英字 1 つにまとめる
             segments = Array(segments[..<focus]) + [candidates[index]]
@@ -795,6 +969,8 @@ public final class Session {
         segments = []
         candidates = []
         wholeRawIndex = nil
+        latinOptions = [:]
+        candidateBase = nil
         composer.clear()
         mixedPlan = nil
         pins = []
@@ -886,6 +1062,8 @@ public final class Session {
         segments = []
         candidates = []
         wholeRawIndex = nil
+        latinOptions = [:]
+        candidateBase = nil
         ghostSuppressed = false
         ghost = nil
         guard !text.isEmpty else { return }
