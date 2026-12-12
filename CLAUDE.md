@@ -10,7 +10,9 @@
 振る舞いの決まりは散文で書かず、Lean の性質 (spec/)、型、テスト、打鍵シナリオ (Tools/release/scenarios.tsv) にする。
 
 完了は `make release-check` が通ること。版を出すのは release スキル、定期リファクタリングは refactor スキル、入力ログからの改善は insights スキル。
-毎日 12:23 に `scripts/daily.sh` が launchd から、この 3 つを順に回す (`sh scripts/daily-install.sh` で登録)。Mac が眠っていた日は起きたときに 1 回動く。
+毎日 12:23 に、持ち主のチャットの定期実行が作業セッションへ「デイリー改善の定期起動です」と送る。受けたら `sh scripts/daily-precheck.sh`
+(0 以外なら理由を報告して終える) → insights → refactor → release の順に回し、最後に `sh scripts/daily-precheck.sh --done`。
+手で回すなら `sh scripts/daily.sh` (この Mac の claude CLI のログインが要る)。
 
 **公開してはいけないもの:** このリポジトリは公開されている。持ち主が実際に打った文章・選び直した語・ログを、コミット・テスト・
 リリースノートに載せない。書くのは件数と傾向と、同じ失敗を再現する合成の例だけ。生のログと実際の例は build/ の中だけで扱う。

@@ -1,5 +1,6 @@
 #!/bin/sh
-# 毎日の自走 (launchd から呼ぶ): 入力ログの分析 → 直す、定期リファクタリング、リリース。
+# 毎日の自走を、この Mac の claude CLI で手で回す: sh scripts/daily.sh   (ふだんは作業セッションが同じ手順を回す。CLAUDE.md)
+# 入力ログの分析 → 直す、定期リファクタリング、リリース。
 # ログは ~/Library/Logs/tsumugi-daily/。同時に 1 つしか動かない。前回の変更がまだ出ていなければ何もしない。
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,22 +16,7 @@ trap 'rmdir "$LOCK"' EXIT INT TERM
 
 cd "$REPO"
 echo "== $(date) 開始 ($REPO)"
-[ "$(git branch --show-current)" = main ] || { echo "main にいないので何もしない"; exit 0; }
-git fetch -q origin
-[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "コミットしていない変更が残っている (前回の変更がまだ出ていない) ので何もしない"; exit 0; }
-git merge --ff-only -q origin/main || { echo "origin/main を取り込めないので何もしない"; exit 0; }
-TAG=$(git describe --tags --abbrev=0)
-if [ -n "$(git log --oneline "$TAG"..HEAD -- Sources Tests spec Tools scripts Makefile Package.swift)" ]; then
-  echo "$TAG のあとに、まだ出していない変更があるので何もしない"; exit 0
-fi
-
-swift build -c release --product tsumugi-cli > /dev/null
-.build/release/tsumugi-cli insights > /dev/null
-comments=$(python3 Tools/refactor/comments.py check | sed -n 's/.*合計 \([0-9]*\) .*/\1/p')
-summary=$(shasum build/insights/summary.json | cut -d' ' -f1)
-if [ "${comments:-0}" = 0 ] && [ "$summary" = "$(cat build/insights/last-summary 2>/dev/null)" ]; then
-  echo "やることがない (コメントなし・前回から分析に変化なし) ので終える"; exit 0
-fi
+sh scripts/daily-precheck.sh || exit 0
 
 # 長く使えるトークンをキーチェーンに置いてあれば使う (claude setup-token で作り、
 # security add-generic-password -s tsumugi-daily-claude -a "$USER" -w で保存する)。なければ claude のログインを使う
@@ -49,7 +35,7 @@ claude -p "$(cat Tools/daily/prompt.md)" \
   --output-format text
 status=$?
 if [ "$status" = 0 ]; then
-  shasum build/insights/summary.json | cut -d' ' -f1 > build/insights/last-summary
+  sh scripts/daily-precheck.sh --done
 else
   echo "claude が失敗した。ログインが切れているなら、ターミナルで claude を開いて /login するか、上のトークンを置き直す"
 fi
