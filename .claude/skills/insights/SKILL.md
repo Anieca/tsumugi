@@ -9,6 +9,7 @@ description: 持ち主の入力ログを分析して、変換の改善点を見�
 (英字にされたのをかなに直した回数)、`writing/*.jsonl` (書いた記録。入力メニューで有効にしたときだけ)。`context-probe.log` は
 入力先の文章を読めているかの調査用で、他のアプリの本文が入るので使わない。
 
+0. `sh scripts/ci-status.sh` で main の CI を確かめる。緑でなければ、この手順より先にそれを直して版を出す。
 1. `.build/release/tsumugi-cli insights` で分析する。種類ごとの件数が `build/insights/summary.json`、実際の例がその日の
    `build/insights/<日付>.md` に出る。どちらも build/ の中で、公開しない。
 2. **改善点とみなすもの:** summary.json で `miss` が true の種類 (変換の誤り) のうち、3 件以上あり、いまの版でも辞書の 1 番目が

@@ -5,6 +5,7 @@ description: tsumugi の定期リファクタリング。エージェント向�
 
 # 定期リファクタリング
 
+0. `sh scripts/ci-status.sh` で main の CI を確かめる。緑でなければ、この手順より先にそれを直して版を出す。
 1. **棚卸し:** `python3 Tools/refactor/inventory.py` と `python3 Tools/refactor/comments.py list`。
 2. **分類と強制化:** 文書とコメントの主張を 1 つずつ次のどれかにする。
    - コード・型・名前の言い直し → 消す。

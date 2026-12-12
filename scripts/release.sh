@@ -1,7 +1,8 @@
 #!/bin/sh
 # 版を出す: sh scripts/release.sh <版>   (例: sh scripts/release.sh 0.9.0)
 #   前提: main にいる。make release-check がいまの中身で通っている。docs/releases.html にその版の記事を書いてある。
-#   CHANGELOG の Unreleased を版の節にする → 版の番号を上げてコミット → タグ → push → GitHub Release → make install
+#   コードを push して CI が緑になるのを待つ → CHANGELOG の Unreleased を版の節にする → 版の番号を上げてコミット → push して
+#   CI をもう一度待つ → タグ → GitHub Release → make install。CI が赤なら、タグも GitHub Release も作らずに止まる。
 set -e
 cd "$(dirname "$0")/.."
 V="$1"
@@ -15,6 +16,10 @@ other=$(git status --porcelain --untracked-files=no | grep -v -E '^.. (CHANGELOG
 [ -z "$other" ] || { echo "CHANGELOG・docs 以外の変更が残っている (先にコミットすること):"; echo "$other"; exit 1; }
 git rev-parse -q --verify "refs/tags/v$V" >/dev/null && { echo "タグ v$V はもうある"; exit 1; }
 
+# CI が緑でないコミットからは版を出さない。手元で通っても、CI の古いコンパイラや素の環境で落ちることがある
+if [ -n "$(git log --oneline origin/main..HEAD)" ]; then git push -q origin HEAD:main; fi
+sh scripts/ci-status.sh --wait HEAD || { echo "CI が緑でないので版を出さない。落ちたジョブのログを読んで直し、流し直す"; exit 1; }
+
 python3 Tools/release/bump.py "$V"
 git add CHANGELOG.md Resources/Info.plist docs
 git commit -q -m "v$V
@@ -25,6 +30,8 @@ mkdir -p build/release-check
 python3 Tools/release/bump.py "$V" --notes > "build/release-check/notes-v$V.md"
 
 git push -q origin main
+sh scripts/ci-status.sh --wait HEAD || {
+  echo "版の番号を上げたコミットで CI が緑にならなかった。タグ v$V は push していない (git tag -d v$V で消し、直してから次の版で出す)"; exit 1; }
 git push -q origin "v$V"
 gh release create "v$V" --title "v$V" --notes-file "build/release-check/notes-v$V.md"
 

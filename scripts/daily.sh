@@ -16,7 +16,8 @@ trap 'rmdir "$LOCK"' EXIT INT TERM
 
 cd "$REPO"
 echo "== $(date) 開始 ($REPO)"
-sh scripts/daily-precheck.sh || exit 0
+sh scripts/daily-precheck.sh; pre=$?
+[ "$pre" = 0 ] || [ "$pre" = 4 ] || exit 0
 
 # 長く使えるトークンをキーチェーンに置いてあれば使う (claude setup-token で作り、
 # security add-generic-password -s tsumugi-daily-claude -a "$USER" -w で保存する)。なければ claude のログインを使う
@@ -27,14 +28,14 @@ claude -p "$(cat Tools/daily/prompt.md)" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "TodoWrite" \
     "Bash(git:*)" "Bash(gh:*)" "Bash(swift:*)" "Bash(make:*)" "Bash(lake:*)" "Bash(cd:*)" \
-    "Bash(sh scripts/release.sh:*)" "Bash(sh scripts/release-check.sh:*)" \
+    "Bash(sh scripts/release.sh:*)" "Bash(sh scripts/release-check.sh:*)" "Bash(sh scripts/ci-status.sh:*)" \
     "Bash(python3 Tools/refactor/comments.py:*)" "Bash(python3 Tools/refactor/inventory.py:*)" \
     "Bash(python3 Tools/insights/guard.py:*)" "Bash(python3 Tools/release/check.py:*)" "Bash(python3 Tools/release/bump.py:*)" \
     "Bash(.build/release/tsumugi-cli:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(head:*)" "Bash(tail:*)" \
     "Bash(grep:*)" "Bash(wc:*)" "Bash(diff:*)" "Bash(mkdir:*)" \
   --output-format text
 status=$?
-if [ "$status" = 0 ]; then
+if [ "$status" = 0 ] && [ "$pre" = 0 ]; then
   sh scripts/daily-precheck.sh --done
 else
   echo "claude が失敗した。ログインが切れているなら、ターミナルで claude を開いて /login するか、上のトークンを置き直す"

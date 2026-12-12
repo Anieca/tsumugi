@@ -1,5 +1,7 @@
 # Tsumugi
 
+[![CI](https://github.com/Anieca/tsumugi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Anieca/tsumugi/actions/workflows/ci.yml)
+
 ローカル LLM を内蔵した、自作の日本語入力メソッド (macOS)。
 
 - **ライブ変換** — 打ったそばから漢字になる。変換コア (ラティス + Viterbi) は自作、辞書データは Mozc OSS。

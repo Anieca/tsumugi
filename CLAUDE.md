@@ -9,9 +9,12 @@
 
 振る舞いの決まりは散文で書かず、Lean の性質 (spec/)、型、テスト、打鍵シナリオ (Tools/release/scenarios.tsv) にする。
 
-完了は `make release-check` が通ること。版を出すのは release スキル、定期リファクタリングは refactor スキル、入力ログからの改善は insights スキル。
+完了は `make release-check` が通り、push したコミットで GitHub Actions の CI が緑になること。CI が緑でないものはリリースしない
+(`scripts/release.sh` が待って止める)。作業の最初に `sh scripts/ci-status.sh` で main の CI を確かめ、赤ならほかより先にそれを直す。
+CI は release-check の一部 (`make ci`) を macos-15 (古めのコンパイラ) と macos-26 で回すので、手元で通っても落ちることがある。
+版を出すのは release スキル、定期リファクタリングは refactor スキル、入力ログからの改善は insights スキル。
 毎日 12:23 に、持ち主のチャットの定期実行が作業セッションへ「デイリー改善の定期起動です」と送る。受けたら `sh scripts/daily-precheck.sh`
-(0 以外なら理由を報告して終える) → insights → refactor → release の順に回し、最後に `sh scripts/daily-precheck.sh --done`。
+(4 なら main の CI が赤なので、直して patch 版を出して終える。それ以外の 0 以外は理由を報告して終える) → insights → refactor → release の順に回し、最後に `sh scripts/daily-precheck.sh --done`。
 手で回すなら `sh scripts/daily.sh` (この Mac の claude CLI のログインが要る)。
 
 **公開してはいけないもの:** このリポジトリは公開されている。持ち主が実際に打った文章・選び直した語・ログを、コミット・テスト・
