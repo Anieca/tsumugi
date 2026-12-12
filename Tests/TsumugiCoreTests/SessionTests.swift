@@ -358,6 +358,30 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(UserModel(fileURL: url).completePhrase(readingPrefix: "よろし"))
     }
 
+    func testAppContextIsNeverSaved() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tsumugi-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let saved = UserModel(fileURL: url)
+        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: saved), userModel: saved, neural: FakeNeural())
+        session.runsNeuralInline = true
+        session.contextProvider = { "社外秘の本文XYZ" }
+        type("kyouhaiitenki")
+        session.handle(.enter)
+        saved.saveNow()
+        let text = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(text.contains("社外秘"))
+        XCTAssertFalse(text.contains("XYZ"))
+    }
+
+    func testLeadingSpaceIsMarkedInCandidateList() {
+        session.autoSpacing = true
+        session.tailProvider = { "Tab" }
+        type("dehiraku")
+        session.handle(.space)
+        XCTAssertEqual(session.view.candidates.first?.first, "␣")
+        XCTAssertEqual(session.view.markedText.first, " ")
+    }
+
     func testAppContextIsUsedAsLeftContext() {
         let llm = FakeNeural()
         session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)

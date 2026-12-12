@@ -10,7 +10,7 @@ final class RomajiTests: XCTestCase {
 
     func testBasic() {
         XCTAssertEqual(type("konnnichiha").kana, "こんにちは")
-        XCTAssertEqual(type("konnichiha").kana, "こんいちは") // "nn" は「ん」(標準的なローマ字入力と同じ)
+        XCTAssertEqual(type("konnichiha").kana, "こんいちは")
         XCTAssertEqual(type("kyouhaiitenkidesune").kana, "きょうはいいてんきですね")
         XCTAssertEqual(type("gakkou").kana, "がっこう")
         var shinbun = type("sinbun")
@@ -24,7 +24,7 @@ final class RomajiTests: XCTestCase {
         XCTAssertEqual(type("xtu").kana, "っ")
         XCTAssertEqual(type("(kakko)").kana, "（かっこ）")
         XCTAssertEqual(type("#:;@\"{}|\\").kana, "＃：；＠”｛｝｜＼")
-        XCTAssertEqual(type("50%").kana, "50%") // 数字と % は半角のまま
+        XCTAssertEqual(type("50%").kana, "50%")
     }
 
     func testBackspaceReturnsStrayLetterToPending() {
@@ -35,15 +35,12 @@ final class RomajiTests: XCTestCase {
         c.input("e")
         XCTAssertEqual(c.kana, "で")
         XCTAssertEqual(c.pending, "")
-        // かなを消した場合も同じ
         var c2 = type("dsa")
         XCTAssertEqual(c2.kana, "dさ")
         c2.backspace()
         c2.input("o")
         XCTAssertEqual(c2.kana, "ど")
-        // 消さずに続けたときは従来どおり
         XCTAssertEqual(type("dse").kana, "dせ")
-        // 大文字で始めた英字入力は巻き戻さない
         var c3 = type("Apple")
         c3.backspace()
         c3.input("a")
@@ -75,7 +72,6 @@ final class RomajiTests: XCTestCase {
     }
 
     func testBackspaceRetypesRaw() {
-        // 1 字消したかなは、英数キーでもふつうに打った形になる
         var c = type("kya")
         c.backspace()
         XCTAssertEqual(c.kana, "き")
@@ -83,13 +79,11 @@ final class RomajiTests: XCTestCase {
     }
 
     func testBackspaceKeepsLatinOrder() {
-        // 大文字ではじめた英字を消し終えたら英字入力を終え、残った英字は打ちかけに戻る
         var c = type("dsA")
         c.backspace()
         c.backspace()
         c.input("a")
         XCTAssertEqual(c.kana, "だ")
-        // 英数の直接入力の間は戻さない (あとから打った英字が前に入らない)
         var d = type("ds")
         d.direct = true
         d.input("x")
@@ -97,5 +91,19 @@ final class RomajiTests: XCTestCase {
         d.backspace()
         d.input("a")
         XCTAssertEqual(d.kana + d.pending, "da")
+    }
+
+    func testKeysPreferShortestSpellingOutsideCLXQRows() {
+        XCTAssertEqual(Romaji.keys(for: "し"), "si")
+        XCTAssertEqual(Romaji.keys(for: "ちゃ"), "tya")
+        XCTAssertEqual(Romaji.keys(for: "か"), "ka")
+        XCTAssertEqual(Romaji.keys(for: "ぁ"), "la")
+        XCTAssertEqual(Romaji.keys(for: "ん"), "nn")
+    }
+
+    func testKanaScriptConversionRoundTrips() {
+        XCTAssertEqual("きゃっと".katakana, "キャット")
+        XCTAssertEqual("キャット".hiragana, "きゃっと")
+        XCTAssertEqual("abcー".katakana, "abcー")
     }
 }

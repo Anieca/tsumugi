@@ -14,7 +14,8 @@
 3. `choose_replaces`: 同じ候補の一覧の中で選び直すと、前に選んだ英字の候補の指定は残らない (最後に選んだものだけが効く)。
 4. `choose_keeps_others`: 英字の候補を選んでも、その区間と重ならない指定 (英数キーで指定した別の語) は残る。
 
-`Session.swift` の指定の扱いを変えたら、同じ変更をここに入れて証明を通す。
+期待値は書き出さない。どの区間が候補に出るかは辞書と単語表で決まり、このモデルでは決まらないため。
+実装との突き合わせは `LatinFallbackTests.testChoosingEqualsLatinKey` が実際の打鍵で行う。
 -/
 
 namespace Tsumugi.Pins

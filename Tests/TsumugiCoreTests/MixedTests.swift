@@ -1,7 +1,6 @@
 import XCTest
 @testable import TsumugiCore
 
-/// 日本語モードのまま打った英単語の切り分け。辞書を使う結合テスト。
 final class MixedTests: XCTestCase {
     var user: UserModel!
     var lexicon: LatinLexicon!
@@ -32,14 +31,10 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(pieces("tabdenaosu"), ["[Tab]", "でなおす"])
         XCTAssertEqual(pieces("korehanotiondesu"), ["これは", "[Notion]", "です"])
         XCTAssertEqual(pieces("hookwotomete"), ["[hook]", "をとめて"])
-        // 日本語だけなら切り分けない
         XCTAssertNil(pieces("kyouhaiitenkidesune"))
         XCTAssertNil(pieces("soremadenikaku"))
-        // 大文字ではじめた語は、知らなくても英字。どこまでかは後ろの日本語で決まる
         XCTAssertEqual(pieces("NYryokou"), ["[NY]", "りょこう"])
-        // ローマ字にならない綴りは、知らない語でも英字
         XCTAssertEqual(pieces("uvxdeonegai"), ["[uvx]", "でおねがい"])
-        // 長音や記号をはさんでも続けて扱う
         XCTAssertEqual(pieces("ko-dowomainniireru"), ["こーどを", "[main]", "にいれる"])
     }
 
@@ -54,9 +49,36 @@ final class MixedTests: XCTestCase {
         XCTAssertNil(lexicon.lookup("redis"))
         lexicon.learn("redis")
         XCTAssertEqual(lexicon.lookup("redis")?.form, "redis")
-        // かなに直されたら、英字にしなくなる
         lexicon.reject("redis")
         XCTAssertNil(lexicon.lookup("redis"))
+    }
+
+    func testWordThatIsAlsoCommonKanaWordPrefersKana() {
+        lexicon.learn("memo", weight: 2)
+        XCTAssertNil(pieces("memowotoru"))
+        segmenter.setCost("ambiguous", 0)
+        XCTAssertEqual(pieces("memowotoru")?.first, "[memo]")
+    }
+
+    func testAdjacentLatinSpansMergeIntoOneWord() {
+        XCTAssertEqual(segmenter.plan(raw: "tabnotion", pins: [0..<3, 3..<9], final: true)?.pieces.map(\.text), ["tabnotion"])
+    }
+
+    func testSymbolsInsideMixedInputFollowRomajiRules() {
+        XCTAssertEqual(pieces("tabde,naosu"), ["[Tab]", "で、なおす"])
+    }
+
+    func testLongVowelMarkStaysInKana() {
+        XCTAssertEqual(pieces("tabdeko-do"), ["[Tab]", "でこーど"])
+    }
+
+    func testSegmentsContainingLatinDoNotResize() {
+        type("tabdenaosu")
+        session.handle(.space)
+        let before = session.view.segments
+        session.handle(.shiftRight)
+        session.handle(.shiftLeft)
+        XCTAssertEqual(session.view.segments, before)
     }
 
     func testTypingCommitsMixedText() {
@@ -64,7 +86,6 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(session.view.markedText, "Tabで直す")
         session.handle(.enter)
         XCTAssertEqual(commits, ["Tabで直す"])
-        // 英字まじりの確定は、言い回しとしては覚えない
         XCTAssertEqual(user.stats.phrases, 0)
     }
 
@@ -79,7 +100,6 @@ final class MixedTests: XCTestCase {
         type("Redisdesu")
         XCTAssertEqual(session.view.segments.first, "Redis")
         session.handle(.enter)
-        // 自分で大文字にした語は、次から小文字で打っても同じ表記になる
         type("redisdesu")
         XCTAssertEqual(session.view.segments.first, "Redis")
     }
@@ -92,7 +112,6 @@ final class MixedTests: XCTestCase {
         type("desu")
         session.handle(.enter)
         XCTAssertEqual(commits.last, "私はmineoです")
-        // 英数キーで示した語は、次から自動で英字になる
         type("mineodesu")
         XCTAssertEqual(session.view.segments.first, "mineo")
     }
@@ -121,14 +140,11 @@ final class MixedTests: XCTestCase {
     }
 
     func testIdentifierIsKeptAsTyped() {
-        // _ でつながった並びは打ったとおりの英字 1 語。前後に続けて打ったかなは外す
         XCTAssertEqual(pieces("is_editable"), ["[is_editable]"])
         XCTAssertEqual(pieces("konois_editablewo"), ["この", "[is_editable]", "を"])
         XCTAssertEqual(pieces("max_retry_countgaookii"), ["[max_retry_count]", "がおおきい"])
         XCTAssertEqual(pieces("sonotoki__init__ga"), ["そのとき", "[__init__]", "が"])
-        // 大文字があっても語彙の表記には置き換えない
         XCTAssertEqual(pieces("tab_index"), ["[tab_index]"])
-        // 打っている途中の末尾の _ だけでは、まだ識別子とみなさない
         XCTAssertNil(segmenter.plan(raw: "is_")?.pieces.first { $0.text == "is_" })
         XCTAssertEqual(segmenter.plan(raw: "is_ed")?.pieces.map(\.text), ["is_ed"])
     }
@@ -147,10 +163,8 @@ final class MixedTests: XCTestCase {
         type("redisdesu")
         XCTAssertEqual(session.view.segments.first, "redis")
         session.handle(.enter)
-        // 「です」を消しただけでは外さない
         session.handle(.backspace); session.handle(.backspace)
         XCTAssertNotNil(lexicon.lookup("redis"))
-        // 英字の語まで消したら、英字にしたのは誤りだったとみなす
         clock += 1
         session.handle(.backspace)
         XCTAssertNil(lexicon.lookup("redis"))
@@ -175,7 +189,6 @@ final class MixedTests: XCTestCase {
     }
 
     func testWholeRawCandidateUndoesMixedSplit() throws {
-        // 切り分けを外しても、候補の最後に打ったとおりの英字が出る
         type("konomainwo")
         session.handle(.space)
         let list = session.view.candidates
