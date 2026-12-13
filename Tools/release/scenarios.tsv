@@ -18,3 +18,5 @@ nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=m
 数字の両側にスペース	-	goukei3ken <enter>	commit=合計 3 件
 製品名の英数字は分けない	-	iPhone16desu <enter>	commit=iPhone16 です
 スペースの自動挿入なし	TSUMUGI_NO_SPACING=1	korehaAPI2desu <enter>	commit=これはAPI2です
+日本語の途中に英単語が紛れない	-	kanarazujatiwomegurasu <enter>	commit=必ず邪智を巡らす
+学習した英単語は文中でも残す	TSUMUGI_WORDS=jati	kanarazujatiwomegurasu <enter>	commit=必ず jati を巡らす

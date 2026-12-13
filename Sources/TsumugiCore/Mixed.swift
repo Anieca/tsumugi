@@ -43,6 +43,11 @@ public final class LatinLexicon {
         scheduleSave()
     }
 
+    fileprivate func wasRejected(_ lower: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return (words[lower]?.rejected ?? 0) > 0
+    }
+
     public func reject(_ lower: String) {
         lock.lock()
         if words[lower] != nil { words[lower]!.rejected += 1 }
@@ -169,16 +174,19 @@ public final class MixedSegmenter {
         return false
     }
 
-    private func wordCost(_ w: String) -> Double? {
+    private func wordCost(_ w: String, interior: Bool = false) -> Double? {
         var cost: Double
+        let kanaLimit: Double
         if let e = lexicon.lookup(w), w.count >= 3 || e.count >= 3 {
             cost = max(userFloor, userBase - userLog * log(Double(e.count))) + (w.count <= 2 ? shortPenalty : 0)
+            kanaLimit = 6000
         } else if inSystem(w) {
             cost = systemCost
+            kanaLimit = interior || lexicon.wasRejected(w) ? systemCost + switchCost + ambiguousPenalty : 6000
         } else {
             return nil
         }
-        if let p = parse(w, allowPending: false), let c = conversion(p.kana), c.segments.count == 1, c.cost < 6000 {
+        if let p = parse(w, allowPending: false), let c = conversion(p.kana), c.segments.count == 1, Double(c.cost) < kanaLimit {
             cost += ambiguousPenalty
         }
         return switchCost + cost
@@ -262,7 +270,9 @@ public final class MixedSegmenter {
         func add(_ s: Span, _ c: Double) { if c < eng[s] ?? .infinity { eng[s] = c } }
         for i in 0..<n {
             for j in (i + 2)...max(i + 2, min(n, i + 20)) where j <= n {
-                if let c = wordCost(String(lower[i..<j])) { add(Span(lo: i, hi: j), c) }
+                if let c = wordCost(String(lower[i..<j]), interior: i > 0 && j < n) {
+                    add(Span(lo: i, hi: j), c)
+                }
             }
         }
         for i in 0..<n where r[i].isUppercase && (i == 0 || !r[i - 1].isUppercase) {

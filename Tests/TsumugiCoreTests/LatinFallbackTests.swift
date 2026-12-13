@@ -18,6 +18,19 @@ final class LatinFallbackTests: XCTestCase {
         commits = []
     }
 
+    func testStandaloneSystemWordUntilRejected() throws {
+        let word = "time"
+        try XCTSkipUnless(LatinLexicon.systemWords.contains(word))
+        type(word)
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, word)
+        for _ in word { session.handle(.backspace) }
+        XCTAssertNil(segmenter.plan(raw: word, final: true))
+        XCTAssertEqual(segmenter.plan(raw: word, pins: [0..<4], final: true)?.pieces.first?.text, word)
+        lexicon.learn(word, weight: 4)
+        XCTAssertEqual(segmenter.plan(raw: word, final: true)?.pieces.first?.text, word)
+    }
+
     private func makeSession(systemWords: Bool) -> (Session, LatinLexicon, MixedSegmenter) {
         let lexicon = LatinLexicon(fileURL: nil)
         let segmenter = MixedSegmenter(converter: converter, lexicon: lexicon)
