@@ -279,7 +279,6 @@ public final class Session {
         case .latin where mixed != nil && !directInput:
             pinTail()
         case .hiragana, .katakana, .latin:
-            finalizeLive()
             transliterate(key)
         case .up:
             break
@@ -295,7 +294,6 @@ public final class Session {
             cycle.index += 1
             guard cycle.index < cycle.starts.count else {
                 pinCycle = nil
-                finalizeLive()
                 transliterate(.latin)
                 return
             }
@@ -305,7 +303,6 @@ public final class Session {
             let fixed = pins.filter { $0.upperBound < raw.count }
             let starts = mixed.tailStarts(raw: raw, pins: fixed)
             guard let first = starts.first else {
-                finalizeLive()
                 transliterate(.latin)
                 return
             }
@@ -444,7 +441,26 @@ public final class Session {
         scheduleNeural(reading: reading)
     }
 
+    private var hasTrailingLaugh: Bool {
+        guard !directInput, (mixedPlan?.pending ?? composer.pending) == "w" else { return false }
+        let raw = composer.raw
+        if raw == "w" { return true }
+        guard !raw.hasSuffix("ww"), let last = live.last?.reading.last, Spacing.isJapanese(last) else { return false }
+        if let mixed {
+            let lower = raw.lowercased()
+            if mixed.lexicon.lookup(lower) != nil || (mixed.usesSystemWords && LatinLexicon.systemWords.contains(lower)) {
+                return false
+            }
+        }
+        return true
+    }
+
     private func finalizeLive() {
+        if hasTrailingLaugh {
+            let unk = converter.dictionary.unknownId
+            live.append(Segment(reading: "w", surface: "ｗ", lid: unk, rid: unk, cost: 0))
+            return
+        }
         if !directInput, let mixed, let plan = mixed.plan(raw: composer.raw, pins: pins, final: true) {
             let changed = plan != mixedPlan
             mixedPlan = plan
@@ -591,6 +607,7 @@ public final class Session {
             var list = [current]
             let unk = converter.dictionary.unknownId
             var forms = [mixed?.form(raw.lowercased()) ?? raw, raw, raw.lowercased(), raw.prefix(1).uppercased() + raw.dropFirst().lowercased(), raw.uppercased()]
+            if raw == "w" { forms.append("ｗ") }
             var kana = Composer()
             for c in raw.lowercased() { kana.input(c) }
             kana.flush()
@@ -849,6 +866,7 @@ public final class Session {
     }
 
     private func transliterate(_ key: Key) {
+        if mode == .composing { composer.flush() }
         let reading = mode == .selecting ? segments.map(\.reading).joined() : composer.kana
         guard !reading.isEmpty else { return }
         let surface: String

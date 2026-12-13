@@ -23,3 +23,8 @@ nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=m
 英字を一打縮める	-	Tabd <latin> enaosu <space> <s-left> <enter>	commit=Tab で直す
 英字を一打伸ばす	-	Tab <latin> denaosu <space> <s-right>	segments=Tabd|得直す
 既知の語で始まる固有名詞	TSUMUGI_WORDS=Mint	Mintannoyoyaku <enter>	commit=Mintan の予約
+単独の小文字を全角で確定	-	w <enter>	commit=ｗ
+日本語の末尾の単芝	-	naruhodow <enter>	commit=なるほどｗ
+単芝を半角で確定	-	w <space> <pick:w> <enter>	commit=w
+英字指定した末尾は半角	-	w <latin> <enter>	commit=w
+単芝と同じ末尾の英単語	-	new <enter>	commit=new

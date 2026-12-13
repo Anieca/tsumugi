@@ -27,6 +27,48 @@ final class MixedTests: XCTestCase {
         segmenter.plan(raw: raw, final: true)?.pieces.map { $0.isEnglish ? "[" + $0.text + "]" : $0.text }
     }
 
+    func testTrailingLaughKeepsJapaneseAndCanResumeRomaji() {
+        session.autoSpacing = true
+        type("sorew")
+        XCTAssertEqual(session.view.markedText, "それw")
+        session.handle(.space)
+        session.handle(.left)
+        XCTAssertEqual(session.view.markedText, "それｗ")
+        XCTAssertEqual(session.ownKeyRanges()?.last, 4..<5)
+        XCTAssertTrue(session.view.candidates.contains("␣w"))
+        session.handle(.escape)
+        type("o")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["それを"])
+    }
+
+    func testTrailingLaughAfterMixedText() {
+        session.autoSpacing = true
+        type("Tabdesuw")
+        session.commitAll()
+        XCTAssertEqual(commits, ["Tab ですｗ"])
+    }
+
+    func testLearnedWordEndingInWStaysLatin() {
+        lexicon.learn("New", weight: 2)
+        type("new")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["New"])
+    }
+
+    func testSingleWTransliterationDoesNotDuplicateInput() {
+        session.mixed = nil
+        type("w")
+        session.handle(.hiragana)
+        session.handle(.enter)
+        type("w")
+        session.handle(.latin)
+        session.handle(.enter)
+        type("w")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["w", "w", "ｗ"])
+    }
+
     func testPlan() {
         XCTAssertEqual(pieces("tabdenaosu"), ["[Tab]", "でなおす"])
         XCTAssertEqual(pieces("korehanotiondesu"), ["これは", "[Notion]", "です"])
