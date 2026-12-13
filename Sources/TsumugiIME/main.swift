@@ -4,12 +4,6 @@ import InputMethodKit
 import TsumugiCore
 import TsumugiUI
 
-// Tsumugi 入力メソッドのエントリポイント。
-//   TsumugiIME             入力メソッドとして常駐する (システムが起動する)
-//   TsumugiIME --register    この .app を入力ソースとして登録し、入力メニューに追加する
-//   TsumugiIME --unregister  入力メニューから外す
-
-/// この .app が提供する入力ソース (本体と ひらがな / 英字 の各モード)。
 func tsumugiInputSources() -> [TISInputSource] {
     let filter = [kTISPropertyBundleID as String: Bundle.main.bundleIdentifier ?? ""] as CFDictionary
     return (TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]) ?? []
@@ -54,20 +48,17 @@ final class TsumugiInputController: IMKInputController {
 
     private var session: Session?
     private var hadMarkedText = false
-    /// 入力先に置いている未確定文字列。未確定の範囲を教えてくれないアプリで、その手前を読むのに使う。
+    // 外部: 未確定の範囲を返さないアプリ (Electron 系) では、置いた未確定文字列を覚えておかないと手前の文章を読めない
     private var markedString = ""
     private var directInput = false
 
-    /// いま見せている直しの提案。次の打鍵で消える (Tab なら適用する)。
     private var correction: Correction?
-    /// 読み直しの世代。打鍵のたびに進め、古い読み直しを打ち切る。
     private let proofTicket = Ticket()
     private static let proofQueue = DispatchQueue(label: "tsumugi.proofread", qos: .utility)
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
         super.init(server: server, delegate: delegate, client: inputClient)
         session = Engine.shared.makeSession()
-        // 英数字と日本語のあいだの空白は、セッションが変換の表記に含めて出す (確定するものは見せていたとおり)
         session?.tailProvider = { [weak self] in self?.tailBeforeInsertion() ?? "" }
         session?.onCommit = { [weak self] text in
             self?.textClient?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
@@ -80,18 +71,14 @@ final class TsumugiInputController: IMKInputController {
         session?.contextProvider = { [weak self] in self?.textBeforeCursor() }
     }
 
-    /// カーソルより前の文章 (最大 300 字)。先読みと変換の文脈にだけ使い、保存はしない。
-    /// 位置や文章を教えてくれないアプリでは nil。
     private func textBeforeCursor() -> String? { contextBeforeCursor()?.text }
 
-    /// カーソルより前の文章と、それが入力欄の先頭から全部かどうか。
-    /// Chromium 系 (Notion・Claude など) はカーソルの手前 100 字ぶんしか即答できず、それより広い範囲を
-    /// 尋ねると何も返さない。読めなければ、範囲を狭めて尋ね直す。
+    // 外部: Chromium 系 (Notion など) はカーソルの手前 100 字ぶんしか即答せず、それより広く尋ねると何も返さない
     private func contextBeforeCursor() -> (text: String, whole: Bool)? {
         guard let client = textClient else { return nil }
         let sel = client.selectedRange()
         var found: (text: String, whole: Bool)?
-        // 文章を読めないアプリは位置 0 を返すことがあるので、0 は「わからない」として扱う
+        // 外部: 文章を読めないアプリは位置 0 を返すことがある
         if sel.location != NSNotFound, sel.location > 0 {
             for limit in [300, 100, 60, 30] {
                 let n = min(sel.location, limit)
@@ -106,13 +93,11 @@ final class TsumugiInputController: IMKInputController {
         return found
     }
 
-    /// これから文字が入る位置の直前 2 文字 (未確定の文字列があれば、その手前)。読めなければ空。
     private func tailBeforeInsertion() -> String {
         guard let client = textClient else { return "" }
         let marked = client.markedRange()
         var at = marked.location != NSNotFound && marked.length > 0 ? marked.location : client.selectedRange().location
-        // Electron 系 (Slack・Claude など) は未確定の範囲を返さず、カーソルは未確定文字列の後ろにある。
-        // そのまま読むと未確定文字列 (打ちかけの k など) を「手前の文章」と取り違え、文頭に空白を足してしまう
+        // 外部: Electron 系は未確定の範囲を返さず、カーソルは未確定文字列の後ろにある
         let len = (markedString as NSString).length
         if !(marked.location != NSNotFound && marked.length > 0), len > 0, at != NSNotFound, at >= len,
            client.attributedSubstring(from: NSRange(location: at - len, length: len))?.string == markedString {
@@ -128,8 +113,6 @@ final class TsumugiInputController: IMKInputController {
 
     private var textClient: IMKTextInput? { client() }
 
-    // MARK: 文章の記録 (有効なときだけ。WritingLog を参照)
-
     /// アプリへそのまま渡すキーを記録する。改行なら、その直前の文章の姿も残す (送信されると読めなくなるため)。
     private func logPassThrough(_ event: NSEvent) {
         let log = Engine.shared.writingLog
@@ -142,7 +125,7 @@ final class TsumugiInputController: IMKInputController {
             logSnapshot()
             log.direct("\n", app: app)
         default:
-            // 矢印などの機能キーは文字ではない (Unicode の私用領域で届く)
+            // 外部: 矢印などの機能キーは Unicode の私用領域の文字で届く
             guard let ch = event.characters, !ch.isEmpty,
                   ch.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) }) else { return }
             log.direct(ch, app: app)
@@ -155,23 +138,19 @@ final class TsumugiInputController: IMKInputController {
         log.snapshot(text, app: client.bundleIdentifier())
     }
 
-    // MARK: イベント
-
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask.keyDown.rawValue)
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown else { return false }
-        // 英数 (102) / かな (104): モードの切り替えはシステムが済ませている。
-        // このキーイベントは文字として空白を持つので、アプリへ流すと空白が入力されてしまう。
+        // 外部: 英数 (102)・かな (104) はシステムがモードを切り替え済みで、アプリへ流すと空白が入る
         if event.keyCode == 102 || event.keyCode == 104 { return true }
         guard let session else { return false }
         proofTicket.advance()
         if let c = correction {
             correction = nil
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            // Tab で反映する。提案が出ている間だけ受け取り、それ以外はアプリへ渡す
             if event.keyCode == 48, mods.isEmpty, !session.isComposing {
                 // 反映できなかったときも Tab はアプリへ渡さない (提案を見て押した Tab で、フォーカスが隣へ移ってしまう)
                 if !apply(c) { assistPanel.hide() }
@@ -179,12 +158,10 @@ final class TsumugiInputController: IMKInputController {
             }
             assistPanel.hide()
         }
-        // 英字モードで何も入力していなければ、打鍵はそのままアプリへ
         if directInput && !session.isComposing {
             assistPanel.hide()
             if event.keyCode == 51 { skipsDirectSpacing = true; logPassThrough(event); return false }
             defer { skipsDirectSpacing = false }
-            // 日本語のすぐあとに英字を打ちはじめたら、あいだに空白を補う
             let mods = event.modifierFlags.intersection([.command, .control, .option])
             if Engine.shared.autoSpacingEnabled, !skipsDirectSpacing, mods.isEmpty,
                let ch = event.characters, ch.count == 1, Spacing.needsSpace(after: tailBeforeInsertion(), before: ch),
@@ -198,11 +175,8 @@ final class TsumugiInputController: IMKInputController {
             return false
         }
         guard let key = KeyMapping.key(for: event) else {
-            // ショートカットなどはアプリへ。先読みは消しておく
             if session.isComposing {
-                // 入力中のままアプリへ渡すと、アプリが入力中の文字を捨てたり (テキストエディットの Opt+←)、
-                // 見えなくなった文字が次の打鍵で戻ってきたり (Notion) する。
-                // Apple の日本語入力・Google 日本語入力と同じく、入力中は受け取って何もしない (Opt+←・Cmd+←・Cmd+C も)
+                // 外部: 入力中に渡すと、入力中の文字を捨てるアプリ (テキストエディット) や次の打鍵で戻すアプリ (Notion) がある
                 ContextProbe.trace("入力中にショートカット\t無視")
                 return true
             }
@@ -214,7 +188,6 @@ final class TsumugiInputController: IMKInputController {
         let handled = session.handle(key)
         render()
         ContextProbe.trace("キー \(ContextProbe.name(key))\t文節 \(before.segments.count)→\(session.view.segments.count)\t字数 \(before.segments.joined().count)→\(session.view.segments.joined().count)\t\(handled ? "処理" : "素通し")")
-        // 日本語モードでも、かなにならない数字や記号はそのままアプリへ渡る。日本語のすぐあとなら、あいだに空白を補う
         if !handled, !session.isComposing {
             if case .backspace = key { skipsDirectSpacing = true; logPassThrough(event); return false }
             defer { skipsDirectSpacing = false }
@@ -237,8 +210,6 @@ final class TsumugiInputController: IMKInputController {
         return handled
     }
 
-    /// 英数 / かな キーや入力メニューでのモード切り替え。
-    /// 入力中の文字列は確定しない (英字モードでは続く打鍵を半角のまま足し、Enter でまとめて確定する)。
     override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
         if let mode = value as? String {
             let roman = mode == Self.romanMode
@@ -278,8 +249,6 @@ final class TsumugiInputController: IMKInputController {
         super.deactivateServer(sender)
     }
 
-    // MARK: 表示
-
     private func render() {
         guard let session, let client = textClient else { return }
         let view = session.view
@@ -309,22 +278,17 @@ final class TsumugiInputController: IMKInputController {
             if correction == nil { assistPanel.hide() }
             return
         }
-        correction = nil   // 先読みや候補を出すときは、そちらを優先する
+        correction = nil
         var rect = NSRect.zero
         if view.isComposing {
             client.attributes(forCharacterIndex: focusOffset, lineHeightRectangle: &rect)
         } else {
-            // 何も入力していないとき (確定後の先読み) は、いまのカーソルの位置に出す。
-            // 未確定の文字列がないと、文字の位置を尋ねても古い位置や空の矩形が返ることがある
+            // 外部: 未確定の文字列がないと、文字の位置を尋ねても古い位置や空の矩形が返ることがある
             rect = caretRect(client) ?? .zero
         }
-        // 位置を教えてくれないアプリでは、前回の位置のまま出す
         assistPanel.show(content, at: rect == .zero ? nil : rect)
     }
 
-    // MARK: 直し
-
-    /// 確定のあと手が止まったら、いまの文を読み直して変換の取り違えを探す。なければ、書き損じ (助詞の重複や脱字) を探す。
     private func scheduleProofread() {
         let engine = Engine.shared
         guard engine.proofreadEnabled, engine.isNeuralReady, let proofreader = engine.proofreader,
@@ -340,7 +304,6 @@ final class TsumugiInputController: IMKInputController {
                 let found = proofreader.check(text, startsMidway: !whole, ignoring: ignoring, keeping: keeping, isCancelled: cancelled)
                     ?? engine.grammarChecker.check(text, startsMidway: !whole, ignoring: ignoring, keeping: keeping, isCancelled: cancelled)
                 DispatchQueue.main.async {
-                    // 確定直後の先読みが出ているときは、そちらを優先して出さない
                     guard let self, let found, self.proofTicket.value == ticket, self.session?.isComposing == false,
                           self.session?.view.ghost == nil,
                           self.textBeforeCursor()?.hasSuffix(found.tail) == true, let client = self.textClient else { return }
@@ -354,8 +317,7 @@ final class TsumugiInputController: IMKInputController {
         }
     }
 
-    /// 何も入力していないときのカーソルの矩形 (スクリーン座標)。わからなければ nil。
-    /// 長さ 0 の範囲を尋ねると画面の外の矩形を返すアプリがある (Electron) ので、直前の 1 文字の矩形から求める。
+    // 外部: 長さ 0 の範囲を尋ねると画面の外の矩形を返すアプリ (Electron) があるので、直前の 1 文字の矩形から求める
     private func caretRect(_ client: IMKTextInput) -> NSRect? {
         func onScreen(_ r: NSRect) -> Bool {
             r.height >= 4 && NSScreen.screens.contains { $0.frame.insetBy(dx: -1, dy: -1).contains(NSPoint(x: r.minX, y: r.midY)) }
@@ -392,9 +354,7 @@ final class TsumugiInputController: IMKInputController {
         return onScreen(a) ? a : nil
     }
 
-    /// 直しを入力先に反映する。直す箇所からカーソルまでをまとめて置き換えるので、カーソルは元の位置に残る。
-    /// 入力先の文章が提案したときと変わっていたら何もしない。
-    /// - Returns: 反映したら true。
+    /// 直す箇所からカーソルまでをまとめて置き換えるので、カーソルは元の位置に残る。
     private func apply(_ c: Correction) -> Bool {
         guard let client = textClient else { return false }
         let sel = client.selectedRange()
@@ -409,8 +369,7 @@ final class TsumugiInputController: IMKInputController {
             ContextProbe.trace("直しを反映できず\t\(current == nil ? "文章を読めない" : "文章が変わっている")")
             return false
         }
-        // 入れ方の理由は Correction.edit を参照。
-        // (未確定文字列として差し替える方法は、Electron が範囲の指定を無視するので使えない。)
+        // 外部: Electron は未確定文字列の範囲の指定を無視するので、未確定文字列としては差し替えない
         let lead = min(2, range.location)
         let before = lead > 0 ? client.attributedSubstring(from: NSRange(location: range.location - lead, length: lead))?.string : nil
         let edit = c.edit(before: before ?? "")
@@ -422,24 +381,21 @@ final class TsumugiInputController: IMKInputController {
         Engine.shared.writingLog.fix(from: c.from, to: c.to, app: client.bundleIdentifier())
         ContextProbe.trace("直しを適用")
         assistPanel.hide()
-        // 範囲を指定した置き換えを正しく扱わないアプリがありうる。置き換えたあとの文章を読み直し、
-        // 想定どおりでなければ、そのアプリでは以後この起動中は提案しない (文章を壊し続けないため)。
+        // 外部: 範囲を指定した置き換えを正しく扱わないアプリがある。読み直して違えば、この版ではそのアプリに提案しない
         let ticket = proofTicket.advance()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self, self.proofTicket.value == ticket, let client = self.textClient else { return }
             let now = client.selectedRange()
             let n = (c.fixedTail as NSString).length
-            // カーソルの位置も見る (末尾に足されただけでも、末尾の文字列は一致してしまうため)
-            // (読める範囲の狭いアプリでは文章を読み直せないことがある。そのときは位置だけで判断する)
+            // 末尾に足されただけでも末尾の文字列は一致するので、位置も見る。読めなければ位置だけで決める
             let after = now.location >= n ? client.attributedSubstring(from: NSRange(location: now.location - n, length: n))?.string : nil
             let ok = now.location == sel.location - length + n && (after == nil || after == c.fixedTail)
             if ok {
-                self.scheduleProofread()   // 同じ文にまだあれば続けて出す
+                self.scheduleProofread()
             } else {
                 Self.markUnreliable(client.bundleIdentifier() ?? "")
                 ContextProbe.trace("直しの反映を確認できず\t\(client.bundleIdentifier() ?? "?")")
-                // 入力メソッドからは入れた文字を消せない (範囲の指定を無視するアプリでは、消す指示も無視される)。
-                // 文章が変わったことを黙っていないで知らせる。アプリの取り消しで元に戻る。
+                // 外部: 入力メソッドからは入れた文字を消せない (範囲の指定を無視するアプリは消す指示も無視する)
                 assistPanel.show(.notice("直しを反映できませんでした。⌘Z で戻せます"), at: self.caretRect(client))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                     if self?.proofTicket.value == ticket { assistPanel.hide() }
@@ -449,8 +405,6 @@ final class TsumugiInputController: IMKInputController {
         return true
     }
 
-    /// 置き換えが想定どおりにならなかったアプリ。
-    /// いまの版の Tsumugi で失敗したものだけを覚える (版が変われば、もう一度試す)。
     private static let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
     private static var unreliableApps: Set<String> = {
         let saved = UserDefaults.standard.dictionary(forKey: "unreliableApps") as? [String: String] ?? [:]
@@ -462,9 +416,7 @@ final class TsumugiInputController: IMKInputController {
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: unreliableApps.map { ($0, build) }), forKey: "unreliableApps")
     }
 
-    // MARK: メニュー
-
-    // 入力メニューの項目。システムは打鍵のたびに menu() を呼ぶので 1 度だけ作って使い回す。
+    // 外部: システムは打鍵のたびに menu() を呼ぶ
     // すべての項目にアクションを持たせる (アクションのない項目や区切り線は入れない)。
     private lazy var statsItem = NSMenuItem(title: "", action: #selector(showStats(_:)), keyEquivalent: "")
     private lazy var predictItem = NSMenuItem(title: "続きを先読みする", action: #selector(togglePrediction(_:)), keyEquivalent: "")
@@ -555,7 +507,6 @@ final class TsumugiInputController: IMKInputController {
         Engine.shared.learningPaused.toggle()
     }
 
-    /// 有効にするときは、何がどこに残るかを見せて確かめる。
     @objc func toggleWritingLog(_ sender: Any?) {
         let engine = Engine.shared
         if engine.writingLogEnabled { engine.writingLogEnabled = false; return }
