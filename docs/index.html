@@ -32,7 +32,7 @@
         <span class="badge">macOS 13 以降・Apple Silicon</span>
         <span class="badge">オフラインで動く</span>
         <span class="badge">オープンソース (MIT)</span>
-        <span class="badge">v0.10.1</span>
+        <span class="badge">v0.11.0</span>
       </div>
       <div class="cta">
         <a class="btn primary" href="#install">インストールする</a>
@@ -157,7 +157,7 @@
     <pre><code>curl -fsSL https://raw.githubusercontent.com/Anieca/tsumugi/main/install.sh | sh</code></pre>
     <p>辞書・モデル・llama.cpp を用意してビルドし、<code>~/Library/Input Methods</code> に入れて入力ソースとして有効にします。終わったら、メニューバーの入力メニューから Tsumugi を選んでください。一覧に出ないときは、一度ログアウトしてログインし直します。</p>
     <ul class="plain">
-      <li><strong>更新</strong>: 同じコマンドをもう一度実行します。バージョンを指定するには、末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.10.1 sh</code> のように書き換えます。</li>
+      <li><strong>更新</strong>: 同じコマンドをもう一度実行します。バージョンを指定するには、末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.11.0 sh</code> のように書き換えます。</li>
       <li><strong>削除</strong>: <code>sh ~/.local/src/tsumugi/scripts/uninstall.sh</code> (学習データと入力記録も削除する場合は <code>--purge</code>)</li>
     </ul>
 
@@ -167,7 +167,7 @@
       <tr><td>文字</td><td>ローマ字入力。打つそばから変換される</td></tr>
       <tr><td><kbd>Tab</kbd></td><td>予測候補を確定、または修正候補を適用。候補がないときはアプリにキーを渡す</td></tr>
       <tr><td><kbd>Space</kbd></td><td>候補を開く / 次の候補</td></tr>
-      <tr><td><kbd>←</kbd> <kbd>→</kbd> / <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>文節の移動 / 伸縮</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd> / <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>文節の移動 / 伸縮（英字の文節は 1 打ずつ）</td></tr>
       <tr><td><kbd>Enter</kbd> / <kbd>Esc</kbd></td><td>確定 / 取り消し</td></tr>
       <tr><td><kbd>F6</kbd> <kbd>F7</kbd> <kbd>F10</kbd><br>(<kbd>Ctrl</kbd>+<kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>)</td><td>ひらがな・カタカナ・英数。英数は末尾の語を英単語にする (続けて押すと語のはじまりが変わる)</td></tr>
     </table>
