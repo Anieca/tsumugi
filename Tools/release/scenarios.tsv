@@ -20,3 +20,6 @@ nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=m
 スペースの自動挿入なし	TSUMUGI_NO_SPACING=1	korehaAPI2desu <enter>	commit=これはAPI2です
 日本語の途中に英単語が紛れない	-	kanarazujatiwomegurasu <enter>	commit=必ず邪智を巡らす
 学習した英単語は文中でも残す	TSUMUGI_WORDS=jati	kanarazujatiwomegurasu <enter>	commit=必ず jati を巡らす
+英字を一打縮める	-	Tabd <latin> enaosu <space> <s-left> <enter>	commit=Tab で直す
+英字を一打伸ばす	-	Tab <latin> denaosu <space> <s-right>	segments=Tabd|得直す
+既知の語で始まる固有名詞	TSUMUGI_WORDS=Mint	Mintannoyoyaku <enter>	commit=Mintan の予約

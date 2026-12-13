@@ -276,9 +276,26 @@ public final class MixedSegmenter {
             }
         }
         for i in 0..<n where r[i].isUppercase && (i == 0 || !r[i - 1].isUppercase) {
+            let acronym = i + 1 < n && r[i + 1].isUppercase
+            var knownEnd = i
             for j in (i + 1)...min(n, i + 20) {
-                let known = j - i >= 2 && wordCost(String(lower[i..<j])) != nil
-                add(Span(lo: i, hi: j), switchCost + capitalBase + (known ? 0 : unknownPer * Double(j - i)))
+                let span = Span(lo: i, hi: j)
+                if acronym {
+                    let extra = eng[span] == nil ? unknownPer * Double(j - i) : 0
+                    add(span, switchCost + capitalBase + extra)
+                    continue
+                }
+                let prefix = String(lower[i..<j])
+                if lexicon.lookup(prefix) != nil || (usesSystemWords && j - i >= 3 && LatinLexicon.systemWords.contains(prefix)) {
+                    knownEnd = j
+                }
+                let suffixStart = (i..<j).first { start in
+                    start > i && j - start >= 4 && eng[Span(lo: start, hi: j)] != nil
+                } ?? j
+                let unknown = min(j - knownEnd, suffixStart - i)
+                let partial = unknown > 0 && unknown < j - i
+                let extra = max(partial ? unknownBase : 0, unknownPer * Double(unknown))
+                add(span, switchCost + capitalBase + extra)
             }
         }
         var c = Composer()

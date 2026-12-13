@@ -794,7 +794,47 @@ public final class Session {
         }
     }
 
+    private func resizeLatin(_ delta: Int) {
+        guard let mixed, !directInput, focus >= heldInSelection,
+              let ranges = ownKeyRanges() else { return }
+        let raw = Array(composer.raw)
+        let current = ranges[focus - heldInSelection]
+        let end = current.upperBound + delta
+        guard end > current.lowerBound, end <= raw.count else { return }
+        let span = current.lowerBound..<end
+        guard raw[span].allSatisfy({ $0.isASCII && $0.isLetter }),
+              segments[focus].reading.allSatisfy(\.isLetter) else { return }
+
+        let word = String(raw[span])
+        let tail = String(raw[end...])
+        let remaining = pins.filter { $0.lowerBound >= end && !$0.overlaps(current) }
+        let local = remaining.map { ($0.lowerBound - end)..<($0.upperBound - end) }
+        let rest: [Segment]
+        if tail.isEmpty {
+            rest = []
+        } else if let plan = mixed.plan(raw: tail, pins: local, final: true) {
+            rest = segments(for: plan)
+        } else {
+            var suffix = Composer()
+            for key in tail { suffix.input(key) }
+            suffix.flush()
+            rest = converter.convert(suffix.kana).first?.segments ?? []
+        }
+        guard tail.isEmpty || !rest.isEmpty else { return }
+        pins = pins.filter { $0.upperBound <= span.lowerBound } + [span] + remaining
+        pinCycle = nil
+        segments[focus].reading = word
+        segments[focus].surface = mixed.form(word)
+        segments.replaceSubrange((focus + 1)..., with: rest)
+        explicit.replaceSubrange(focus..., with: [true] + Array(repeating: false, count: rest.count))
+        loadCandidates()
+    }
+
     private func resizeFocused(_ delta: Int) {
+        if Self.isLatin(segments[focus]) {
+            resizeLatin(delta)
+            return
+        }
         guard !segments[focus...].contains(where: Self.isLatin) else { return }
         let reading = Array(segments[focus...].map(\.reading).joined())
         let newLength = segments[focus].reading.count + delta

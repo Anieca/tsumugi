@@ -72,13 +72,42 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(pieces("tabdeko-do"), ["[Tab]", "でこーど"])
     }
 
-    func testSegmentsContainingLatinDoNotResize() {
+    func testLatinResizeUsesRawKeysAndRestoresKana() {
         type("tabdenaosu")
         session.handle(.space)
         let before = session.view.segments
         session.handle(.shiftRight)
+        XCTAssertEqual(session.view.segments.first, "tabd")
+        XCTAssertEqual(session.pinnedRanges, [0..<4])
         session.handle(.shiftLeft)
         XCTAssertEqual(session.view.segments, before)
+        XCTAssertEqual(session.pinnedRanges, [0..<3])
+        session.handle(.escape)
+        XCTAssertTrue(session.pinnedRanges.isEmpty)
+        XCTAssertEqual(session.view.markedText, "Tabで直す")
+    }
+
+    func testResizeAcrossDoubleNReparsesTheSuffix() {
+        session.autoSpacing = true
+        type("Mint")
+        session.handle(.latin)
+        type("annoyoyaku")
+        session.handle(.space)
+        XCTAssertEqual(session.view.segments.first, "Mint")
+        session.handle(.shiftRight)
+        XCTAssertEqual(session.view.segments.first, "Minta")
+        session.handle(.shiftRight)
+        XCTAssertEqual(session.ownKeyRanges()?.first, 0..<6)
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["Mintan の予約"])
+        XCTAssertEqual(lexicon.lookup("mintan")?.form, "Mintan")
+    }
+
+    func testCapitalizedNameCanExtendKnownPrefix() {
+        lexicon.learn("Mint", weight: 2)
+        XCTAssertEqual(pieces("Mintan"), ["[Mintan]"])
+        XCTAssertEqual(pieces("Mintandesu"), ["[Mintan]", "です"])
+        XCTAssertEqual(pieces("Mintdeasobu"), ["[Mint]", "であそぶ"])
     }
 
     func testTypingCommitsMixedText() {
