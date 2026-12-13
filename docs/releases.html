@@ -28,11 +28,22 @@
   <div class="wrap">
     <h2>リリースノート</h2>
     <p class="sub"><a href="./#install">インストール時のコマンド</a>をもう一度実行すると、最新版に更新できます。<br>
-    特定のバージョンを使う場合は、コマンド末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.12.0 sh</code> のように書き換えてください。</p>
+    特定のバージョンを使う場合は、コマンド末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.13.0 sh</code> のように書き換えてください。</p>
     <p>バージョン 1.0 までは、操作方法や学習データの形式が変わることがあります。</p>
 
+    <article class="release" id="v0.13.0">
+      <div class="ver"><strong>0.13.0<span class="latest">最新</span></strong><time datetime="2026-12-13">2026年12月13日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.13.0" aria-label="v0.13.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>Backspace で削除すると、末尾の文節の読みを確認できます</h3>
+        <ul>
+          <li><span class="kind chg">操作</span> 「konn」と打って Backspace を押すと「こ」が残ります。Enter で「こ」を確定でき、続けて「i」を打つと「こい」のライブ変換が始まります。</li>
+          <li><span class="kind fix">修正</span> 「2026/6/8」のように数字の間に打った「/」が半角で残ります。「.」「,」「/」の右の数字を消すと、元の記号に戻ります。</li>
+          <li><span class="kind fix">修正</span> 「konoiPad9desu」と続けて打つと、製品名の先頭の「i」が分かれず「この iPad9 です」と変換できます。</li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v0.12.0">
-      <div class="ver"><strong>0.12.0<span class="latest">最新</span></strong><time datetime="2026-12-13">2026年12月13日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.12.0" aria-label="v0.12.0 のソースコード">ソースコード</a></div>
+      <div class="ver"><strong>0.12.0</strong><time datetime="2026-12-13">2026年12月13日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.12.0" aria-label="v0.12.0 のソースコード">ソースコード</a></div>
       <div class="notes">
         <h3>日本語の文末に全角の「ｗ」を付けられます</h3>
         <ul>
