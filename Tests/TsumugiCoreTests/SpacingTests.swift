@@ -2,6 +2,18 @@ import XCTest
 @testable import TsumugiCore
 
 final class SpacingTests: XCTestCase {
+    func testSpacingAcrossSegments() {
+        let text = "合計50%の`変数`とAPI2です"
+        for i in text.indices {
+            var writer = Spacing.Writer()
+            let left = writer.append(String(text[..<i]))
+            XCTAssertEqual(left + writer.append(String(text[i...])), Spacing.spaced(text))
+        }
+        var writer = Spacing.Writer()
+        XCTAssertEqual(writer.append("合計50%", unspaced: true), "合計50%")
+        XCTAssertEqual(writer.append("です"), " です")
+    }
+
     func testSpaced() {
         XCTAssertEqual(Spacing.spaced("Tabで直す"), "Tab で直す")
         XCTAssertEqual(Spacing.spaced("これはNotionです"), "これは Notion です")

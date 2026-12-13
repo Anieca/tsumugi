@@ -24,7 +24,7 @@ public final class LatinLexicon {
         }
     }
 
-    public var count: Int { lock.lock(); defer { lock.unlock() }; return words.count }
+    public var count: Int { lock.withLock { words.count } }
 
     public func lookup(_ lower: String) -> (form: String, count: Int)? {
         lock.lock(); defer { lock.unlock() }
@@ -37,28 +37,21 @@ public final class LatinLexicon {
     public func learn(_ surface: String, weight: Int = 1) {
         let lower = surface.lowercased()
         guard lower.count >= 2, lower.count <= 30, lower.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-" || $0 == "'") }) else { return }
-        lock.lock()
-        words[lower, default: Entry()].forms[surface, default: 0] += weight
-        lock.unlock()
+        lock.withLock { words[lower, default: Entry()].forms[surface, default: 0] += weight }
         scheduleSave()
     }
 
     fileprivate func wasRejected(_ lower: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return (words[lower]?.rejected ?? 0) > 0
+        lock.withLock { (words[lower]?.rejected ?? 0) > 0 }
     }
 
     public func reject(_ lower: String) {
-        lock.lock()
-        if words[lower] != nil { words[lower]!.rejected += 1 }
-        lock.unlock()
+        lock.withLock { words[lower]?.rejected += 1 }
         scheduleSave()
     }
 
     public func forgetAll() {
-        lock.lock()
-        words.removeAll()
-        lock.unlock()
+        lock.withLock { words.removeAll() }
         save()
     }
 
@@ -88,18 +81,64 @@ public final class LatinLexicon {
 }
 
 public struct MixedPiece: Equatable {
-    public var isEnglish: Bool
+    public enum Role { case kana, latin, literal }
+
+    public let role: Role
     public var raw: String
     public var text: String
+    public var isEnglish: Bool { role == .latin }
+
+    func segments(using converter: Converter) -> [Segment] {
+        if role == .kana { return converter.convert(text).first?.segments ?? [] }
+        let unk = converter.dictionary.unknownId
+        return [Segment(reading: raw, surface: text, lid: unk, rid: unk, cost: role == .literal ? 0 : 3000)]
+    }
+
+    static func latinCandidates(for current: Segment, mixed: MixedSegmenter?, converter: Converter) -> [Segment] {
+        let raw = current.reading
+        let lower = raw.lowercased()
+        var forms = [mixed?.form(lower) ?? raw, raw, lower, raw.prefix(1).uppercased() + lower.dropFirst(), raw.uppercased()]
+        if let literal = terminalForms[raw] { forms.append(literal) }
+        let kana = Composer(lower, final: true).kana
+        if !kana.contains(where: \.isASCII) {
+            forms += converter.convert(kana).prefix(1).map(\.text) + [kana, kana.katakana]
+        }
+        var list = [current]
+        for form in forms where !list.contains(where: { $0.surface == form }) {
+            let role: Role = form == terminalForms[raw] ? .literal : .latin
+            list += MixedPiece(role: role, raw: raw, text: form).segments(using: converter)
+        }
+        return list
+    }
+
+    static let terminalForms = ["w": "ｗ"]
 }
 
 public struct MixedPlan: Equatable {
     public var pieces: [MixedPiece]
     public var pending: String
     public var hasEnglish: Bool { pieces.contains(where: \.isEnglish) }
+
+    static func finishing(_ composer: Composer, current: MixedPlan?, mixed: MixedSegmenter?, pins: [Range<Int>]) -> MixedPlan? {
+        let raw = composer.raw
+        let pending = current?.pending ?? composer.pending
+        if let text = MixedPiece.terminalForms[pending],
+           !raw.dropLast(pending.count).hasSuffix(pending),
+           mixed?.isDictionaryWord(raw.lowercased()) != true,
+           !pins.contains(where: { $0.upperBound == raw.count }) {
+            var prefix = current?.pieces ?? []
+            if current == nil, !composer.kana.isEmpty {
+                prefix.append(MixedPiece(role: .kana, raw: String(raw.dropLast(pending.count)), text: composer.kana))
+            }
+            if raw == pending || prefix.last?.text.last.map(Spacing.isJapanese) == true {
+                prefix.append(MixedPiece(role: .literal, raw: pending, text: text))
+                return MixedPlan(pieces: prefix, pending: "")
+            }
+        }
+        return mixed?.split(raw: raw, pins: pins, final: true)
+    }
 }
 
-///
 public final class MixedSegmenter {
     private let converter: Converter
     public let lexicon: LatinLexicon
@@ -141,9 +180,7 @@ public final class MixedSegmenter {
         if let hit = parses[key] { return hit }
         var result: (kana: String, pending: String)?
         if !raw.contains(where: \.isUppercase) {
-            var c = Composer()
-            for ch in raw { c.input(ch) }
-            if !allowPending { c.flush() }
+            let c = Composer(raw, final: !allowPending)
             let kana = c.kana
             if !kana.contains(where: \.isASCII), !(kana.isEmpty && c.pending.isEmpty) { result = (kana, c.pending) }
         }
@@ -197,9 +234,20 @@ public final class MixedSegmenter {
         return lexicon.lookup(raw)?.form ?? raw
     }
 
-    private struct Span: Hashable { var lo: Int; var hi: Int }
+    fileprivate func isDictionaryWord(_ word: String) -> Bool {
+        word.count >= 2 && (lexicon.lookup(word) != nil || (usesSystemWords && LatinLexicon.systemWords.contains(word)))
+    }
 
     public func plan(raw: String, pins: [Range<Int>] = [], final: Bool = false) -> MixedPlan? {
+        if final, MixedPiece.terminalForms.keys.contains(where: { raw.hasSuffix($0) }) {
+            let composer = Composer(raw, final: false)
+            let current = split(raw: raw, pins: pins, final: false)
+            return MixedPlan.finishing(composer, current: current, mixed: self, pins: pins)
+        }
+        return split(raw: raw, pins: pins, final: final)
+    }
+
+    fileprivate func split(raw: String, pins: [Range<Int>], final: Bool) -> MixedPlan? {
         let chars = Array(raw)
         guard !chars.isEmpty, chars.count <= 160 else { return nil }
         func isWordChar(_ c: Character) -> Bool { c.isASCII && c.isLetter || c == "-" }
@@ -211,7 +259,7 @@ public final class MixedSegmenter {
             if ident == nil || ident!.upperBound <= i, let span = identifierSpan(chars, from: i, final: final) { ident = span }
             if let span = ident, span.lowerBound == i {
                 let part = String(chars[span])
-                pieces.append(MixedPiece(isEnglish: true, raw: part, text: part))
+                pieces.append(MixedPiece(role: .latin, raw: part, text: part))
                 i = span.upperBound
                 continue
             }
@@ -225,61 +273,62 @@ public final class MixedSegmenter {
                 let local = pins.compactMap { p -> Range<Int>? in
                     p.lowerBound >= i && p.upperBound <= j ? (p.lowerBound - i)..<(p.upperBound - i) : nil
                 }
-                if local.isEmpty, !last, chars[j].isNumber, j - i >= 3,
-                   chars[i].isLowercase, chars[i + 1].isUppercase, chars[i + 2].isLowercase,
-                   part.allSatisfy(\.isLetter) {
-                    pieces.append(MixedPiece(isEnglish: true, raw: part, text: part))
-                    i = j
-                    continue
-                }
-                if let solved = solve(part, pins: local, allowPending: last && !final) {
+                let beforeNumber = !last && Spacing.isDigit(chars[j])
+                if let solved = solve(part, pins: local, allowPending: last && !final, beforeNumber: beforeNumber) {
                     pieces += solved.pieces
                     pending = solved.pending
                     i = j
                     continue
                 }
             }
-            do {
-                var c = Composer()
-                for ch in part { c.input(ch) }
-                if last && !final { pending = c.pending } else { c.flush() }
-                pieces.append(MixedPiece(isEnglish: false, raw: part, text: c.kana))
-            }
+            let c = Composer(part, final: !last || final)
+            if last { pending = c.pending }
+            pieces.append(MixedPiece(role: .kana, raw: part, text: c.kana))
             i = j
         }
         var merged: [MixedPiece] = []
         for p in pieces where !p.raw.isEmpty {
-            if let lastPiece = merged.last, lastPiece.isEnglish == p.isEnglish {
+            if let lastPiece = merged.last, lastPiece.role == p.role {
                 merged[merged.count - 1].raw += p.raw
                 merged[merged.count - 1].text = p.isEnglish ? form(merged[merged.count - 1].raw) : lastPiece.text + p.text
             } else {
                 merged.append(p)
             }
         }
+        if !pending.isEmpty, merged.last?.role == .kana {
+            merged[merged.count - 1].raw.removeLast(pending.count)
+        }
         let plan = MixedPlan(pieces: merged.filter { !$0.text.isEmpty }, pending: pending)
         return plan.hasEnglish ? plan : nil
     }
 
-    private func solve(_ raw: String, pins: [Range<Int>], allowPending: Bool) -> (pieces: [MixedPiece], pending: String)? {
-        let r = Array(raw)
+    private func latinCosts(_ r: [Character], lower: [Character], pins: [Range<Int>],
+                            allowPending: Bool, beforeNumber: Bool) -> [Range<Int>: Double] {
         let n = r.count
-        let lower = Array(raw.lowercased())
-        func sub(_ a: Int, _ b: Int) -> String { String(r[a..<b]) }
-
-        var eng: [Span: Double] = [:]
-        func add(_ s: Span, _ c: Double) { if c < eng[s] ?? .infinity { eng[s] = c } }
+        var eng: [Range<Int>: Double] = [:]
+        func add(_ s: Range<Int>, _ c: Double) { if c < eng[s] ?? .infinity { eng[s] = c } }
         for i in 0..<n {
             for j in (i + 2)...max(i + 2, min(n, i + 20)) where j <= n {
                 if let c = wordCost(String(lower[i..<j]), interior: i > 0 && j < n) {
-                    add(Span(lo: i, hi: j), c)
+                    add(i..<j, c)
                 }
             }
         }
         for i in 0..<n where r[i].isUppercase && (i == 0 || !r[i - 1].isUppercase) {
+            if beforeNumber, i + 1 < n, r[i...].allSatisfy(\.isLetter) {
+                for start in max(0, i - 20)..<i {
+                    let prefix = String(r[start..<i])
+                    guard prefix.allSatisfy(\.isLowercase),
+                          start == 0 || parse(String(r[..<start]), allowPending: true)?.pending.isEmpty == true,
+                          prefix.count == 1 || lexicon.lookup(prefix) != nil ||
+                            (isDictionaryWord(prefix) && parse(prefix, allowPending: false) == nil) else { continue }
+                    add(start..<n, switchCost + capitalBase)
+                }
+            }
             let acronym = i + 1 < n && r[i + 1].isUppercase
             var knownEnd = i
             for j in (i + 1)...min(n, i + 20) {
-                let span = Span(lo: i, hi: j)
+                let span = i..<j
                 if acronym {
                     let extra = eng[span] == nil ? unknownPer * Double(j - i) : 0
                     add(span, switchCost + capitalBase + extra)
@@ -290,7 +339,7 @@ public final class MixedSegmenter {
                     knownEnd = j
                 }
                 let suffixStart = (i..<j).first { start in
-                    start > i && j - start >= 4 && eng[Span(lo: start, hi: j)] != nil
+                    start > i && j - start >= 4 && eng[start..<j] != nil
                 } ?? j
                 let unknown = min(j - knownEnd, suffixStart - i)
                 let partial = unknown > 0 && unknown < j - i
@@ -308,7 +357,7 @@ public final class MixedSegmenter {
         for b in Set(bad.flatMap { [$0, max(0, $0 - 1)] }) {
             for i in max(0, b - 14)...b {
                 for j in (b + 1)...min(n, b + 14) where j - i >= 2 && j - i <= 20 {
-                    add(Span(lo: i, hi: j), switchCost + unknownBase + unknownPer * Double(j - i))
+                    add(i..<j, switchCost + unknownBase + unknownPer * Double(j - i))
                 }
             }
         }
@@ -317,31 +366,40 @@ public final class MixedSegmenter {
             for t in max(0, n - 3)..<n {
                 if let p = parse(String(lower[t..<n]), allowPending: true), p.kana.isEmpty { tails.insert(t) }
             }
-            for (s, cost) in eng where tails.contains(s.hi) && parse(String(lower[s.lo..<n]), allowPending: true) != nil {
+            for (s, cost) in eng where tails.contains(s.upperBound) && parse(String(lower[s.lowerBound..<n]), allowPending: true) != nil {
                 eng[s] = cost + tailPenalty
             }
         }
         if !pins.isEmpty {
-            eng = eng.filter { s, _ in !pins.contains { $0.overlaps(s.lo..<s.hi) } }
-            for p in pins where p.lowerBound < p.upperBound && p.upperBound <= n { eng[Span(lo: p.lowerBound, hi: p.upperBound)] = 0 }
+            eng = eng.filter { s, _ in !pins.contains { $0.overlaps(s) } }
+            for p in pins where p.lowerBound < p.upperBound && p.upperBound <= n { eng[p] = 0 }
         }
+        return eng
+    }
+
+    private func solve(_ raw: String, pins: [Range<Int>], allowPending: Bool, beforeNumber: Bool) -> (pieces: [MixedPiece], pending: String)? {
+        let r = Array(raw)
+        let n = r.count
+        let lower = Array(raw.lowercased())
+        func sub(_ a: Int, _ b: Int) -> String { String(r[a..<b]) }
+
+        let eng = latinCosts(r, lower: lower, pins: pins, allowPending: allowPending, beforeNumber: beforeNumber)
         guard !eng.isEmpty else { return nil }
 
-        var starts = Set(eng.keys.map(\.lo)); starts.insert(n)
-        var ends = Set(eng.keys.map(\.hi)); ends.insert(0)
+        var starts = Set(eng.keys.map(\.lowerBound)); starts.insert(n)
         var best = [[Double]](repeating: [.infinity, .infinity], count: n + 1)
         var back = [[(from: Int, state: Int)?]](repeating: [nil, nil], count: n + 1)
         best[0][1] = 0
-        let byLo = Dictionary(grouping: eng.keys, by: \.lo)
+        let byLo = Dictionary(grouping: eng.keys, by: \.lowerBound)
         let pinned = { (a: Int, b: Int) in pins.contains { $0.overlaps(a..<b) } }
         for i in 0..<n {
             for state in 0...1 where best[i][state] < .infinity {
                 let b = best[i][state]
                 for s in byLo[i] ?? [] {
                     let total = b + eng[s]!
-                    if total < best[s.hi][1] { best[s.hi][1] = total; back[s.hi][1] = (i, state) }
+                    if total < best[s.upperBound][1] { best[s.upperBound][1] = total; back[s.upperBound][1] = (i, state) }
                 }
-                guard state == 1, ends.contains(i) else { continue }
+                guard state == 1 else { continue }
                 for j in starts where j > i && !pinned(i, j) {
                     guard let p = parse(sub(i, j), allowPending: allowPending && j == n) else { continue }
                     var cost = pendingOnlyKanaCost
@@ -362,10 +420,10 @@ public final class MixedSegmenter {
         while pos > 0, let prev = back[pos][state] {
             let rawPart = sub(prev.from, pos)
             if state == 1 {
-                pieces.append(MixedPiece(isEnglish: true, raw: rawPart, text: form(rawPart)))
+                pieces.append(MixedPiece(role: .latin, raw: rawPart, text: form(rawPart)))
             } else if let p = parse(rawPart, allowPending: allowPending && pos == n) {
                 if pos == n { pending = p.pending }
-                pieces.append(MixedPiece(isEnglish: false, raw: rawPart, text: p.kana))
+                pieces.append(MixedPiece(role: .kana, raw: rawPart, text: p.kana))
             }
             pos = prev.from
             state = prev.state
@@ -431,9 +489,11 @@ public final class MixedSegmenter {
     public func cost(of plan: MixedPlan) -> Double {
         var total = 0.0
         for piece in plan.pieces {
-            if piece.isEnglish {
+            switch piece.role {
+            case .literal: break
+            case .latin:
                 total += wordCost(piece.raw.lowercased()) ?? (switchCost + unknownBase + unknownPer * Double(piece.raw.count))
-            } else {
+            case .kana:
                 total += conversion(piece.text).map { Double($0.cost) } ?? 20000
             }
         }
@@ -446,9 +506,8 @@ public final class MixedSegmenter {
         var lo = n
         while lo > 0, chars[lo - 1].isASCII, chars[lo - 1].isLetter, n - lo < 24 { lo -= 1 }
         lo = max(lo, pins.map(\.upperBound).filter { $0 <= n }.max() ?? 0)
-        guard n - lo >= 1 else { return [] }
         var scored: [(Int, Double)] = []
-        for start in lo..<n where n - start >= 1 {
+        for start in lo..<n {
             let word = String(chars[start..<n]).lowercased()
             var before = 0.0
             if start > lo {

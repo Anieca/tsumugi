@@ -72,7 +72,8 @@ def caseJson (ops : List Op) : String := Id.run do
 def handPicked : List (List Op) :=
   let s (str : String) : List Op := str.toList.map .key
   [ s "konnnichiha", s "kyouhaiitenkidesune", s "gakkou", s "sinbun" ++ [.flush],
-    s "iPhone", s "3.14", s "1,000", s "50%", s "ds" ++ [.backspace] ++ s "e",
+    s "iPhone", s "3.14", s "1,000", s "2026/6/8",
+    s "6/8" ++ [.backspace] ++ s "ka", s "4.2" ++ [.backspace], s "7,5" ++ [.backspace], s "50%", s "ds" ++ [.backspace] ++ s "e",
     s "kya" ++ [.backspace], s "dsA" ++ [.backspace, .backspace] ++ s "a",
     s "ds" ++ [.direct true] ++ s "x" ++ [.backspace, .backspace] ++ s "a",
     s "AB" ++ [.backspace] ++ s "c", s "Apple" ++ [.backspace] ++ s "a",

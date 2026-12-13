@@ -2,18 +2,9 @@ import Foundation
 
 enum RomajiTable {
     static let table: [String: String] = build()
-    static let prefixes: Set<String> = {
-        var s = Set<String>()
-        for key in table.keys {
-            var p = key
-            p.removeLast()
-            while !p.isEmpty {
-                s.insert(p)
-                p.removeLast()
-            }
-        }
-        return s
-    }()
+    static let prefixes = Set(table.keys.flatMap { key in
+        (1..<key.count).map { String(key.prefix($0)) }
+    })
 
     private static func build() -> [String: String] {
         var t: [String: String] = [:]
@@ -21,51 +12,36 @@ enum RomajiTable {
         func row(_ prefix: String, _ kana: [String]) {
             for (v, k) in zip(vowels, kana) where !k.isEmpty { t[prefix + v] = k }
         }
-        row("", ["あ", "い", "う", "え", "お"])
-        row("k", ["か", "き", "く", "け", "こ"])
-        row("s", ["さ", "し", "す", "せ", "そ"])
-        row("t", ["た", "ち", "つ", "て", "と"])
-        row("n", ["な", "に", "ぬ", "ね", "の"])
-        row("h", ["は", "ひ", "ふ", "へ", "ほ"])
-        row("m", ["ま", "み", "む", "め", "も"])
+        for (prefix, kana) in ["": "あいうえお", "k": "かきくけこ", "s": "さしすせそ", "t": "たちつてと",
+                               "n": "なにぬねの", "h": "はひふへほ", "m": "まみむめも", "r": "らりるれろ",
+                               "g": "がぎぐげご", "z": "ざじずぜぞ", "d": "だぢづでど", "b": "ばびぶべぼ",
+                               "p": "ぱぴぷぺぽ", "c": "かしくせこ", "l": "ぁぃぅぇぉ", "x": "ぁぃぅぇぉ"] {
+            row(prefix, kana.map(String.init))
+        }
         row("y", ["や", "", "ゆ", "いぇ", "よ"])
-        row("r", ["ら", "り", "る", "れ", "ろ"])
         row("w", ["わ", "うぃ", "う", "うぇ", "を"])
-        row("g", ["が", "ぎ", "ぐ", "げ", "ご"])
-        row("z", ["ざ", "じ", "ず", "ぜ", "ぞ"])
-        row("d", ["だ", "ぢ", "づ", "で", "ど"])
-        row("b", ["ば", "び", "ぶ", "べ", "ぼ"])
-        row("p", ["ぱ", "ぴ", "ぷ", "ぺ", "ぽ"])
         row("f", ["ふぁ", "ふぃ", "ふ", "ふぇ", "ふぉ"])
         row("j", ["じゃ", "じ", "じゅ", "じぇ", "じょ"])
         row("v", ["ゔぁ", "ゔぃ", "ゔ", "ゔぇ", "ゔぉ"])
-        row("c", ["か", "し", "く", "せ", "こ"])
         row("q", ["くぁ", "くぃ", "く", "くぇ", "くぉ"])
-        row("l", ["ぁ", "ぃ", "ぅ", "ぇ", "ぉ"])
-        row("x", ["ぁ", "ぃ", "ぅ", "ぇ", "ぉ"])
-        let youon: [(String, String)] = [
-            ("ky", "き"), ("sy", "し"), ("ty", "ち"), ("ny", "に"), ("hy", "ひ"), ("my", "み"),
-            ("ry", "り"), ("gy", "ぎ"), ("zy", "じ"), ("dy", "ぢ"), ("by", "び"), ("py", "ぴ"),
-            ("jy", "じ"), ("cy", "ち"), ("fy", "ふ"),
-        ]
-        for (p, k) in youon { row(p, [k + "ゃ", k + "ぃ", k + "ゅ", k + "ぇ", k + "ょ"]) }
+        let small = ["ゃ", "ぃ", "ゅ", "ぇ", "ょ"]
+        for (prefix, stem) in zip("kstnhmrgzdbpjcf", "きしちにひみりぎじぢびぴじちふ") {
+            row(String(prefix) + "y", small.map { String(stem) + $0 })
+        }
         row("sh", ["しゃ", "し", "しゅ", "しぇ", "しょ"])
         row("ch", ["ちゃ", "ち", "ちゅ", "ちぇ", "ちょ"])
         row("ts", ["つぁ", "つぃ", "つ", "つぇ", "つぉ"])
-        row("th", ["てゃ", "てぃ", "てゅ", "てぇ", "てょ"])
-        row("dh", ["でゃ", "でぃ", "でゅ", "でぇ", "でょ"])
+        for (prefix, stem) in ["th": "て", "dh": "で"] { row(prefix, small.map { stem + $0 }) }
         row("wh", ["うぁ", "うぃ", "う", "うぇ", "うぉ"])
-        row("tw", ["とぁ", "とぃ", "とぅ", "とぇ", "とぉ"])
-        row("dw", ["どぁ", "どぃ", "どぅ", "どぇ", "どぉ"])
-        row("kw", ["くぁ", "くぃ", "くぅ", "くぇ", "くぉ"])
-        row("gw", ["ぐぁ", "ぐぃ", "ぐぅ", "ぐぇ", "ぐぉ"])
-        row("ly", ["ゃ", "ぃ", "ゅ", "ぇ", "ょ"])
-        row("xy", ["ゃ", "ぃ", "ゅ", "ぇ", "ょ"])
+        for (prefix, stem) in ["tw": "と", "dw": "ど", "kw": "く", "gw": "ぐ"] {
+            row(prefix, "ぁぃぅぇぉ".map { stem + String($0) })
+        }
+        row("ly", small)
+        row("xy", small)
         for (k, v) in [
             "nn": "ん", "n'": "ん", "xn": "ん",
             "ltu": "っ", "xtu": "っ", "ltsu": "っ", "xtsu": "っ",
             "lwa": "ゎ", "xwa": "ゎ", "lka": "ヵ", "xka": "ヵ", "lke": "ヶ", "xke": "ヶ",
-            "wi": "うぃ", "we": "うぇ", "ye": "いぇ",
             "-": "ー", ",": "、", ".": "。", "/": "・", "[": "「", "]": "」",
             "?": "？", "!": "！", "~": "〜", "(": "（", ")": "）",
             "\"": "”", "#": "＃", "$": "＄", "&": "＆", "*": "＊", "+": "＋", ":": "：", ";": "；",
@@ -83,17 +59,24 @@ public struct Composer: Equatable {
         var kana: String
         var raw: String
         var stray = false
+        var numeric = false
+        var isDigit: Bool { kana.count == 1 && kana.first.map(Spacing.isDigit) == true }
+        var display: String { numeric ? raw : kana }
     }
 
-    private var units: [Unit] = []
+    private(set) var units: [Unit] = []
     public private(set) var pending: String = ""
 
     public init() {}
 
+    init(_ raw: String, final: Bool) {
+        for key in raw { input(key) }
+        if final { flush() }
+    }
+
     public var isEmpty: Bool { units.isEmpty && pending.isEmpty }
-    public var kana: String { units.map(\.kana).joined() }
+    public var kana: String { units.map(\.display).joined() }
     public var raw: String { units.map(\.raw).joined() + pending }
-    var unitPieces: [(kana: String, raw: String)] { units.map { ($0.kana, $0.raw) } }
 
     private var latinMode = false
     private var latinStart = 0
@@ -119,10 +102,9 @@ public struct Composer: Equatable {
             emit(String(c), raw: String(c))
             return
         }
-        if c.isASCII, c.isNumber, pending.isEmpty, units.count >= 2,
-           let last = units.last, last.raw == "." || last.raw == ",", last.kana != last.raw,
-           let digit = units[units.count - 2].kana.last, units[units.count - 2].kana.count == 1, digit.isASCII, digit.isNumber {
-            units[units.count - 1].kana = last.raw
+        if Spacing.isDigit(c), pending.isEmpty, units.count >= 2, units[units.count - 2].isDigit {
+            let index = units.count - 1
+            units[index].numeric = [".", ",", "/"].contains(units[index].raw)
         }
         pending.append(c)
         resolve()
@@ -132,6 +114,7 @@ public struct Composer: Equatable {
         if !pending.isEmpty {
             pending.removeLast()
         } else if var last = units.popLast() {
+            if !units.isEmpty { units[units.count - 1].numeric = false }
             last.kana.removeLast()
             if !last.kana.isEmpty {
                 last.raw = Romaji.keys(for: last.kana)
@@ -172,21 +155,13 @@ public struct Composer: Equatable {
     }
 
     private mutating func resolve() {
-        while !pending.isEmpty {
-            if let k = RomajiTable.table[pending], !RomajiTable.prefixes.contains(pending) {
-                emit(k, raw: pending)
-                pending = ""
-                return
-            }
-            if RomajiTable.prefixes.contains(pending) { return }
+        resolveNext: while let first = pending.first, !RomajiTable.prefixes.contains(pending) {
             if let k = RomajiTable.table[pending] {
                 emit(k, raw: pending)
                 pending = ""
                 return
             }
-            let first = pending.first!
-            let rest = pending.dropFirst()
-            if let second = rest.first {
+            if let second = pending.dropFirst().first {
                 if first == "n", !"aiueoyn'".contains(second) {
                     emit("ん", raw: "n")
                     pending.removeFirst()
@@ -197,21 +172,14 @@ public struct Composer: Equatable {
                     pending.removeFirst()
                     continue
                 }
-                var cut = pending
-                cut.removeLast()
-                var matched = false
-                while !cut.isEmpty {
-                    if let k = RomajiTable.table[cut] {
-                        emit(k, raw: cut)
-                        pending.removeFirst(cut.count)
-                        matched = true
-                        break
-                    }
-                    cut.removeLast()
+                for cut in pending.indices.dropFirst().reversed() {
+                    let key = String(pending[..<cut])
+                    guard let kana = RomajiTable.table[key] else { continue }
+                    emit(kana, raw: key)
+                    pending.removeSubrange(..<cut)
+                    continue resolveNext
                 }
-                if matched { continue }
             }
-            if rest.isEmpty, RomajiTable.prefixes.contains(String(first)) { return }
             units.append(Unit(kana: String(first), raw: String(first), stray: true))
             pending.removeFirst()
         }
@@ -240,15 +208,11 @@ extension Character {
 }
 
 public enum Romaji {
-    private static let inverse: [String: String] = {
-        var inv: [String: String] = [:]
+    private static let spellings = Dictionary(grouping: RomajiTable.table.keys, by: { RomajiTable.table[$0]! })
+    private static let inverse = spellings.compactMapValues { keys in
         func rank(_ k: String) -> (Int, Int, String) { (k.count, "clxq".contains(k.first!) ? 1 : 0, k) }
-        for (key, kana) in RomajiTable.table where key != "n'" && key != "xn" {
-            if let cur = inv[kana], rank(cur) <= rank(key) { continue }
-            inv[kana] = key
-        }
-        return inv
-    }()
+        return keys.filter { $0 != "n'" && $0 != "xn" }.min { rank($0) < rank($1) }
+    }
 
     public static func keys(for kana: String) -> String {
         let chars = Array(kana)
@@ -271,12 +235,6 @@ public enum Romaji {
         }
         return out
     }
-
-    private static let spellings: [String: [String]] = {
-        var m: [String: [String]] = [:]
-        for (key, kana) in RomajiTable.table { m[kana, default: []].append(key) }
-        return m
-    }()
 
     public static func isTyping(_ pending: String, toward kana: String) -> Bool {
         guard !pending.isEmpty else { return true }

@@ -11,7 +11,6 @@ public final class SystemDictionary {
     }
 
     private let data: NSData
-    private let base: UnsafeRawPointer
     public let readingCount: Int
     public let entryCount: Int
     public let connDim: Int
@@ -31,7 +30,6 @@ public final class SystemDictionary {
         let data = try NSData(contentsOf: url, options: .alwaysMapped)
         let base = data.bytes
         self.data = data
-        self.base = base
         func u32(_ i: Int) -> Int { Int(base.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self)) }
         guard data.length > 64, u32(0) == 0x474D_5354, u32(1) == 1 else { throw LoadError.invalidFormat }
         readingCount = u32(2)
@@ -50,8 +48,6 @@ public final class SystemDictionary {
         surfaceBlob = (base + off).assumingMemoryBound(to: UInt8.self)
     }
 
-    // MARK: 接続コスト・品詞
-
     @inline(__always)
     public func connection(rid: UInt16, lid: UInt16) -> Int32 {
         Int32(conn.loadUnaligned(fromByteOffset: (Int(rid) * connDim + Int(lid)) * 2, as: Int16.self))
@@ -65,8 +61,6 @@ public final class SystemDictionary {
     public func isPrefix(_ lid: UInt16) -> Bool {
         posFlags.load(fromByteOffset: Int(lid), as: UInt8.self) & 2 != 0
     }
-
-    // MARK: エントリ
 
     @inline(__always)
     private func readingRange(_ i: Int) -> (start: Int, end: Int) {
@@ -100,8 +94,6 @@ public final class SystemDictionary {
         let r = readingRange(i)
         return String(decoding: UnsafeBufferPointer(start: readingBlob + r.start, count: r.end - r.start), as: UTF8.self)
     }
-
-    // MARK: 検索
 
     /// 読み i の先頭 len バイトと key を比較する (読みが短ければその長さまで)。
     @inline(__always)
@@ -146,16 +138,11 @@ public final class SystemDictionary {
         }
     }
 
-    /// 読みが完全一致するエントリ。
     public func lookup(_ reading: String) -> Range<Int> {
-        var s = reading
-        return s.withUTF8 { buf in
-            guard buf.count > 0 else { return 0..<0 }
-            let (lo, hi) = narrow(0, readingCount, buf.baseAddress!, buf.count)
-            guard lo < hi else { return 0..<0 }
-            let r = readingRange(lo)
-            return r.end - r.start == buf.count ? entryRange(forReadingIndex: lo) : 0..<0
-        }
+        let indices = readings(withPrefix: reading)
+        guard let first = indices.first else { return 0..<0 }
+        let r = readingRange(first)
+        return r.end - r.start == reading.utf8.count ? entryRange(forReadingIndex: first) : 0..<0
     }
 
     /// prefix で始まる読みのインデックス範囲 (予測用)。

@@ -1,6 +1,5 @@
 import Foundation
 
-/// ユーザーが選んだ変換 (読み → 表記)。ラティスに追加ノードとして参加する。
 public struct LearnedWord: Codable, Equatable {
     public var reading: String
     public var surface: String
@@ -11,7 +10,6 @@ public struct LearnedWord: Codable, Equatable {
     public var last: Double
 }
 
-/// 確定した文や句の履歴。先読み補完に使う。
 public struct PhraseRecord: Codable, Equatable {
     public var reading: String
     public var surface: String
@@ -19,7 +17,6 @@ public struct PhraseRecord: Codable, Equatable {
     public var last: Double
 }
 
-/// 入力履歴から学習する個人モデル。すべて端末内の 1 ファイルに保存される。
 public final class UserModel {
     struct Snapshot: Codable {
         var version = 1
@@ -35,16 +32,12 @@ public final class UserModel {
     private let fileURL: URL?
     private var saveScheduled = false
     private let saveQueue = DispatchQueue(label: "tsumugi.usermodel.save", qos: .utility)
-    /// テスト用に時刻を差し替えられる。
     public var now: () -> Double = { Date().timeIntervalSince1970 }
-    /// true の間は何も学習しない。
     public var isPaused = false
 
-    /// 書き癖を引くときに見る、直前の読みの最大文字数。
     public static let maxHabitOrder = 8
     private static let minHabitOrder = 3
     private static let maxHabitKana = 30000
-    /// log を区切り文字でつないだもの。
     private var habitChars: [Character] = []
     /// 読み 3 文字 → その直後の文字の位置 (habitChars 内)。
     private var habitIndex: [String: [Int32]] = [:]
@@ -71,18 +64,12 @@ public final class UserModel {
         return dir.appendingPathComponent("user_model.json")
     }
 
-    // MARK: 減衰
-
-    /// 新しいほど 1 に近く、60 日で半減する。
     private func recency(_ last: Double, _ t: Double) -> Double {
         max(0.2, pow(0.5, max(0, t - last) / (60 * 86400)))
     }
 
     private func score(_ r: PhraseRecord, _ t: Double) -> Double { r.count * recency(r.last, t) }
 
-    // MARK: 変換の学習
-
-    /// 候補を自分で選び直した結果を覚える。
     /// - Parameter topCost: その読みの第 1 候補のコスト。選んだ語が必ず上に来るよう基準コストをここまで引き下げる。
     public func learnChoice(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, topCost: Int32) {
         guard !isPaused, !reading.isEmpty, reading.count <= Self.maxLearnedLength else { return }
@@ -101,7 +88,6 @@ public final class UserModel {
         scheduleSave()
     }
 
-    /// 選び間違いだった変換を 1 回分取り消す。1 回しか選んでいなければ忘れる。
     public func unlearnChoice(reading: String, surface: String) {
         lock.lock(); defer { lock.unlock() }
         guard var list = snap.words[reading], let i = list.firstIndex(where: { $0.surface == surface }) else { return }
@@ -138,9 +124,6 @@ public final class UserModel {
         return !snap.words.isEmpty
     }
 
-    // MARK: 履歴の学習
-
-    /// 確定した内容を記録する。
     /// - Parameter previous: 直前に確定した文字列 (続けて入力された場合のみ)。
     public func recordCommit(reading: String, surface: String, previous: String?) {
         guard !isPaused, reading.count >= 2, reading.count <= Self.maxPhraseReadingLength,
@@ -176,9 +159,6 @@ public final class UserModel {
         }
     }
 
-    // MARK: 書き癖 (読みの並び)
-
-    /// 確定した読みを書き癖の記録に足す。
     /// - Parameter continues: 直前の確定に続けて打ったものか。
     public func recordReading(_ reading: String, continues: Bool) {
         guard !isPaused, !reading.isEmpty, !reading.contains(Self.streamBreak) else { return }
@@ -218,7 +198,6 @@ public final class UserModel {
         }
     }
 
-    /// この読みの並びのあとに、過去の自分が次に打ったかな。
     /// 直前の読みが長く一致する箇所ほど信用し、同じ並びを何度も打っているほど重みを大きくする。
     public func habit(after reading: String) -> Habit? {
         let ctx = Array(reading.suffix(Self.maxHabitOrder))
@@ -226,7 +205,6 @@ public final class UserModel {
         guard ctx.count >= n else { return nil }
         lock.lock(); defer { lock.unlock() }
         guard let positions = habitIndex[String(ctx.suffix(n))] else { return nil }
-        // 各出現箇所について、直前が何文字一致しているかを数える
         var found: [(length: Int, next: Character)] = []
         for p in positions {
             let pos = Int(p)
@@ -248,7 +226,6 @@ public final class UserModel {
         return nil
     }
 
-    /// 打ちかけの読みから、過去に確定した句を補完する。
     public func completePhrase(readingPrefix: String) -> PhraseRecord? {
         let n = readingPrefix.count
         guard n >= 1 else { return nil }
@@ -265,7 +242,6 @@ public final class UserModel {
         return best?.0
     }
 
-    /// 直前に確定した文字列の後に、よく続けて入力している句。
     public func nextPhrase(after previous: String) -> PhraseRecord? {
         guard !previous.isEmpty else { return nil }
         lock.lock(); defer { lock.unlock() }
@@ -276,8 +252,6 @@ public final class UserModel {
         // 2 回以上、かつ半分以上の割合で続いているときだけ提案する
         return top.count >= 2 && top.count / total >= 0.5 ? top : nil
     }
-
-    // MARK: 管理
 
     public struct Stats { public let words: Int; public let phrases: Int }
 

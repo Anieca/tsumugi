@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum Key: Equatable {
     case char(Character)
@@ -53,7 +54,7 @@ public final class Session {
     public var mixed: MixedSegmenter?
     private var mixedPlan: MixedPlan?
     private var pins: [Range<Int>] = []
-    private var pinCycle: (starts: [Int], index: Int, end: Int)?
+    private var pinCycle: (starts: ArraySlice<Int>, end: Int)?
 
     private var mode = Mode.idle
     private var composer = Composer()
@@ -67,12 +68,12 @@ public final class Session {
     private var heldInSelection = 0
 
     private var segments: [Segment] = []
-    private var explicit: [Bool] = []
+    private var explicit = Set<Int>()
     private var focus = 0
     private var candidates: [Segment] = []
     private var wholeRawIndex: Int?
     private var latinOptions: [Int: (span: Range<Int>, pins: [Range<Int>])] = [:]
-    private var candidateBase: (segments: [Segment], explicit: [Bool], focus: Int, pins: [Range<Int>])?
+    private var candidateBase: (segments: [Segment], explicit: Set<Int>, focus: Int, pins: [Range<Int>])?
     private var pinsBeforeSelecting: [Range<Int>] = []
     private var autoLatin: [String] = []
     private var erasable: (words: [(lower: String, fromEnd: Int)], at: Double, deleted: Int)?
@@ -84,8 +85,7 @@ public final class Session {
     private var lastCommit: (text: String, time: Double)?
 
     private let queue = DispatchQueue(label: "tsumugi.neural", qos: .userInitiated)
-    private let genLock = NSLock()
-    private var generation = 0
+    private let generation = OSAllocatedUnfairLock(initialState: 0)
 
     public init(converter: Converter, userModel: UserModel, neural: NeuralAssist? = nil) {
         self.converter = converter
@@ -142,36 +142,20 @@ public final class Session {
     private var tail: String { tailProvider?() ?? String(leftContext.suffix(2)) }
 
     func spaced(_ segs: [Segment]) -> [String] {
-        let surfaces = segs.map(\.surface)
-        guard autoSpacing, !segs.isEmpty else { return surfaces }
-        let joined = Array(surfaces.joined())
-        let filled = Spacing.spaced(String(joined))
-        var owner: [Int] = []
-        for (i, s) in surfaces.enumerated() { owner += Array(repeating: i, count: s.count) }
-        var out = Array(repeating: "", count: segs.count)
-        var k = 0
-        var space = false
-        for c in filled {
-            if c == " ", k < joined.count, joined[k] != " " { space = true; continue }
-            guard k < joined.count else { break }
-            let i = owner[k]
-            if space, !segs[i].unspaced { out[i].append(" ") }
-            space = false
-            out[i].append(c)
-            k += 1
-        }
-        if let first = out.first(where: { !$0.isEmpty }), let i = out.firstIndex(of: first), !segs[i].unspaced,
-           Spacing.needsSpace(after: tail, before: first, betweenWords: true) {
+        guard autoSpacing else { return segs.map(\.surface) }
+        var writer = Spacing.Writer()
+        var out = segs.map { writer.append($0.surface, unspaced: $0.unspaced) }
+        if let i = out.firstIndex(where: { !$0.isEmpty }), !segs[i].unspaced,
+           Spacing.needsSpace(after: tail, before: out[i], betweenWords: true) {
             out[i] = " " + out[i]
         }
         return out
     }
 
-    public private(set) var directInput = false
+    public var directInput: Bool { composer.direct }
 
     public func setDirectInput(_ on: Bool) {
         guard on != directInput else { return }
-        directInput = on
         composer.direct = on
         if on { dismissGhost() }
         if mode == .composing { refreshComposition() }
@@ -245,7 +229,7 @@ public final class Session {
             composer.backspace()
             let length = composer.raw.count
             pins.removeAll { $0.upperBound > length }
-            refreshComposition()
+            refreshComposition(afterDeletion: true)
         case .enter:
             finalizeLive()
             undoHastyChoices(live)
@@ -268,12 +252,9 @@ public final class Session {
         case .space where directInput, .shiftSpace where directInput:
             composer.input(" ")
             refreshComposition()
-        case .space, .shiftSpace, .down:
+        case .space, .shiftSpace, .down, .left, .right, .shiftLeft, .shiftRight:
             finalizeLive()
-            enterSelecting()
-        case .left, .right, .shiftLeft, .shiftRight:
-            finalizeLive()
-            enterSelecting()
+            enterSelecting(live)
             if key == .left { focus = segments.count - 1; loadCandidates() }
             if key == .shiftLeft || key == .shiftRight { _ = handleSelecting(key) }
         case .latin where mixed != nil && !directInput:
@@ -289,26 +270,22 @@ public final class Session {
     private func pinTail() {
         guard let mixed else { return }
         let raw = composer.raw
-        if var cycle = pinCycle, cycle.end == raw.count {
-            pins.removeAll { $0.upperBound == cycle.end }
-            cycle.index += 1
-            guard cycle.index < cycle.starts.count else {
-                pinCycle = nil
-                transliterate(.latin)
-                return
-            }
-            pinCycle = cycle
-            pins.append(cycle.starts[cycle.index]..<cycle.end)
+        let end = raw.count
+        let fixed = pins.filter { $0.upperBound < end }
+        var starts: ArraySlice<Int>
+        if let cycle = pinCycle, cycle.end == end {
+            starts = cycle.starts
         } else {
-            let fixed = pins.filter { $0.upperBound < raw.count }
-            let starts = mixed.tailStarts(raw: raw, pins: fixed)
-            guard let first = starts.first else {
-                transliterate(.latin)
-                return
-            }
-            pins = fixed + [first..<raw.count]
-            pinCycle = (starts, 0, raw.count)
+            starts = mixed.tailStarts(raw: raw, pins: fixed)[...]
         }
+        guard let start = starts.popFirst() else {
+            if pinCycle != nil { pins = fixed }
+            pinCycle = nil
+            transliterate(.latin)
+            return
+        }
+        pins = fixed + [start..<end]
+        pinCycle = (starts, end)
         refreshComposition()
     }
 
@@ -322,21 +299,13 @@ public final class Session {
         var at = 0
         let raw = Array(composer.raw)
         for seg in committed where Self.isLatin(seg) && seg.surface.allSatisfy(\.isASCII) {
-            var pinned = false
-            if let r = Self.find(Array(seg.reading), in: raw, from: at) {
-                pinned = pins.contains { $0 == r }
-                at = r.upperBound
-            }
+            let range = raw[at...].firstRange(of: seg.reading)
+            let pinned = range.map(pins.contains) ?? false
+            if let range { at = range.upperBound }
             let explicit = pinned || seg.reading.contains(where: \.isUppercase)
             mixed.lexicon.learn(seg.surface, weight: explicit ? 2 : 1)
             if !explicit { autoLatin.append(seg.surface.lowercased()) }
         }
-    }
-
-    private static func find(_ needle: [Character], in hay: [Character], from: Int) -> Range<Int>? {
-        guard !needle.isEmpty, hay.count >= needle.count, from <= hay.count - needle.count else { return nil }
-        for i in from...(hay.count - needle.count) where Array(hay[i..<(i + needle.count)]) == needle { return i..<(i + needle.count) }
-        return nil
     }
 
     private func commitReading(_ committed: [Segment]) -> String? {
@@ -344,16 +313,7 @@ public final class Session {
     }
 
     private func segments(for plan: MixedPlan) -> [Segment] {
-        let unk = converter.dictionary.unknownId
-        var out: [Segment] = []
-        for piece in plan.pieces {
-            if piece.isEnglish {
-                out.append(Segment(reading: piece.raw, surface: piece.text, lid: unk, rid: unk, cost: 3000))
-            } else {
-                out += converter.convert(piece.text).first?.segments ?? []
-            }
-        }
-        return out
+        plan.pieces.flatMap { $0.segments(using: converter) }
     }
 
     private func handleSelecting(_ key: Key) -> Bool {
@@ -362,16 +322,11 @@ public final class Session {
             moveCandidate(1)
         case .shiftSpace, .up:
             moveCandidate(-1)
-        case .left:
-            focus = (focus + segments.count - 1) % segments.count
+        case .left, .right:
+            focus = (focus + (key == .left ? segments.count - 1 : 1)) % segments.count
             loadCandidates()
-        case .right:
-            focus = (focus + 1) % segments.count
-            loadCandidates()
-        case .shiftLeft:
-            resizeFocused(-1)
-        case .shiftRight:
-            resizeFocused(1)
+        case .shiftLeft, .shiftRight:
+            resizeFocused(key == .shiftLeft ? -1 : 1)
         case .enter:
             commitSelection()
         case .escape, .backspace:
@@ -383,48 +338,44 @@ public final class Session {
         case .hiragana, .katakana, .latin:
             transliterate(key)
         case .char(let c):
-            if let d = c.wholeNumberValue, c.isASCII, (1...9).contains(d) {
-                let page = candidateIndex / 9 * 9
-                if page + d - 1 < candidates.count {
-                    select(page + d - 1)
-                    if focus < segments.count - 1 {
-                        focus += 1
-                        loadCandidates()
-                    }
-                }
-            } else {
+            guard let d = c.wholeNumberValue, c.isASCII, (1...Self.candidatesPerPage).contains(d) else {
                 holdSelection()
                 return handleComposing(key)
+            }
+            let index = candidateIndex - candidateIndex % Self.candidatesPerPage + d - 1
+            guard candidates.indices.contains(index) else { return true }
+            select(index)
+            if focus < segments.count - 1 {
+                focus += 1
+                loadCandidates()
             }
         }
         return true
     }
 
-    private func refreshComposition() {
-        if composer.isEmpty && !held.isEmpty {
-            mode = .composing
+    private func refreshComposition(afterDeletion: Bool = false) {
+        if composer.isEmpty {
+            mode = held.isEmpty ? .idle : .composing
             live = []
             mixedPlan = nil
             ghost = nil
             bumpGeneration()
             return
         }
-        if composer.isEmpty {
-            mode = .idle
-            live = []
-            ghost = nil
+        mixedPlan = directInput ? nil : mixed?.plan(raw: composer.raw, pins: pins)
+        let reading = composer.kana
+        live = mixedPlan.map(segments(for:)) ?? converter.convert(reading).first?.segments ?? []
+        if afterDeletion, !directInput, let last = live.last, last.reading.last?.isKana == true {
             bumpGeneration()
+            ghost = nil
+            live[live.count - 1].surface = last.reading
             return
         }
-        mixedPlan = directInput ? nil : mixed?.plan(raw: composer.raw, pins: pins)
         if let plan = mixedPlan {
-            live = segments(for: plan)
             ghost = nil
             scheduleNeural(reading: "", plan: plan)
             return
         }
-        let reading = composer.kana
-        live = reading.isEmpty ? [] : (converter.convert(reading).first?.segments ?? [])
         if ghostSuppressed || !predictionEnabled || directInput {
             ghost = nil
         } else if composer.pending.isEmpty {
@@ -441,30 +392,14 @@ public final class Session {
         scheduleNeural(reading: reading)
     }
 
-    private var hasTrailingLaugh: Bool {
-        guard !directInput, (mixedPlan?.pending ?? composer.pending) == "w" else { return false }
-        let raw = composer.raw
-        if raw == "w" { return true }
-        guard !raw.hasSuffix("ww"), let last = live.last?.reading.last, Spacing.isJapanese(last) else { return false }
-        if let mixed {
-            let lower = raw.lowercased()
-            if mixed.lexicon.lookup(lower) != nil || (mixed.usesSystemWords && LatinLexicon.systemWords.contains(lower)) {
-                return false
-            }
-        }
-        return true
-    }
-
     private func finalizeLive() {
-        if hasTrailingLaugh {
-            let unk = converter.dictionary.unknownId
-            live.append(Segment(reading: "w", surface: "ｗ", lid: unk, rid: unk, cost: 0))
-            return
-        }
-        if !directInput, let mixed, let plan = mixed.plan(raw: composer.raw, pins: pins, final: true) {
-            let changed = plan != mixedPlan
-            mixedPlan = plan
-            if changed {
+        if !directInput, let plan = MixedPlan.finishing(composer, current: mixedPlan, mixed: mixed, pins: pins) {
+            if let suffix = plan.pieces.last, suffix.role == .literal {
+                live += suffix.segments(using: converter)
+                return
+            }
+            if plan != mixedPlan {
+                mixedPlan = plan
                 live = segments(for: plan)
                 scheduleNeural(reading: "", plan: plan)
             }
@@ -481,87 +416,84 @@ public final class Session {
 
     @discardableResult
     private func bumpGeneration() -> Int {
-        genLock.lock(); defer { genLock.unlock() }
-        generation += 1
-        return generation
+        generation.withLock {
+            $0 += 1
+            return $0
+        }
     }
 
     private func isCurrent(_ gen: Int) -> Bool {
-        genLock.lock(); defer { genLock.unlock() }
-        return generation == gen
+        generation.withLock { $0 == gen }
+    }
+
+    private func prediction(_ neural: NeuralAssist, prefix: String, context: String, gen: Int) -> () -> Ghost? {
+        let habit = habitHint()
+        return { [weak self, converter] in
+            let cancelled = { !(self?.isCurrent(gen) ?? false) }
+            guard !cancelled(),
+                  let p = neural.predict(readingPrefix: prefix, leftContext: context, habit: habit, isCancelled: cancelled),
+                  prefix.isEmpty ? (p.reading.count >= 3 && p.confidence >= 0.45) : p.reading.count >= prefix.count + 2
+            else { return nil }
+            if let out = neural.convert(reading: p.reading, leftContext: context, isCancelled: cancelled),
+               converter.match(reading: p.reading, surface: out) != nil {
+                return Ghost(text: out, reading: p.reading, source: .neural)
+            }
+            return converter.convert(p.reading).first.map { Ghost(text: $0.text, reading: p.reading, source: .neural) }
+        }
     }
 
     private func scheduleNeural(reading: String, predict: Bool = true, plan: MixedPlan? = nil) {
         let gen = bumpGeneration()
         guard let neural, !reading.isEmpty || plan != nil else { return }
         let context = String((leftContext + held.map(\.surface).joined()).suffix(Self.contextWindow))
-        let habit = habitHint()
         let wantsPrediction = plan == nil && predict && predictionEnabled && !directInput && ghost == nil && !ghostSuppressed && composer.pending.isEmpty
-        let unk = converter.dictionary.unknownId
         let converter = self.converter
         let cancelled = { [weak self] in !(self?.isCurrent(gen) ?? false) }
 
         let refine: () -> [Segment]? = {
-            if let plan {
-                var out: [Segment] = []
-                var left = context
-                var improved = false
-                for piece in plan.pieces {
-                    if cancelled() { return nil }
-                    var segs: [Segment]
-                    if piece.isEnglish {
-                        segs = [Segment(reading: piece.raw, surface: piece.text, lid: unk, rid: unk, cost: 3000)]
-                    } else {
-                        segs = converter.convert(piece.text).first?.segments ?? []
-                        if piece.text.count >= 2,
-                           let o = neural.convert(reading: piece.text, leftContext: left, isCancelled: cancelled),
-                           let conv = converter.match(reading: piece.text, surface: o) {
-                            segs = conv.segments
-                            improved = true
-                        }
-                    }
-                    out += segs
-                    left = Spacing.spaced(left + segs.map(\.surface).joined())
-                }
-                return improved ? out : nil
+            func convert(_ kana: String, after left: String) -> [Segment]? {
+                guard kana.count >= 2, !cancelled(),
+                      let out = neural.convert(reading: kana, leftContext: left, isCancelled: cancelled) else { return nil }
+                return converter.match(reading: kana, surface: out)?.segments
             }
-            guard reading.count >= 2, !cancelled(),
-                  let out = neural.convert(reading: reading, leftContext: context, isCancelled: cancelled),
-                  let conv = converter.match(reading: reading, surface: out) else { return nil }
-            return conv.segments
-        }
-        let predictGhost: () -> Ghost? = {
-            guard wantsPrediction, !cancelled(),
-                  let p = neural.predict(readingPrefix: reading, leftContext: context, habit: habit, isCancelled: cancelled),
-                  p.reading.count >= reading.count + 2 else { return nil }
-            var text = converter.convert(p.reading).first?.text
-            if let out = neural.convert(reading: p.reading, leftContext: context, isCancelled: cancelled),
-               converter.match(reading: p.reading, surface: out) != nil {
-                text = out
+            guard let plan else { return convert(reading, after: context) }
+            var out: [Segment] = []
+            var left = context
+            var improved = false
+            for piece in plan.pieces {
+                if cancelled() { return nil }
+                let refined = piece.role == .kana ? convert(piece.text, after: left) : nil
+                let segs = refined ?? piece.segments(using: converter)
+                if refined != nil { improved = true }
+                out += segs
+                left = Spacing.spaced(left + segs.map(\.surface).joined())
             }
-            return text.map { Ghost(text: $0, reading: p.reading, source: .neural) }
+            return improved ? out : nil
         }
-
+        let predictGhost = wantsPrediction ? prediction(neural, prefix: reading, context: context, gen: gen) : nil
         if runsNeuralInline {
             if let r = refine() { applyRefined(r) }
-            if let g = predictGhost() { ghost = g }
+            if let g = predictGhost?() { ghost = g }
             return
         }
 
-        let box = ResultBox()
+        let result = OSAllocatedUnfairLock(initialState: (waiting: true, segments: [Segment]?.none))
         let done = DispatchSemaphore(value: 0)
         queue.async { [weak self] in
             let refined = refine()
-            box.set(refined)
+            let waiting = result.withLock {
+                $0.segments = refined
+                return $0.waiting
+            }
             done.signal()
-            if box.timedOut, let refined {
+            if !waiting, let refined {
                 DispatchQueue.main.async {
                     guard let self, self.isCurrent(gen), self.mode == .composing else { return }
                     self.applyRefined(refined)
                     self.onAsyncUpdate?()
                 }
             }
-            if let g = predictGhost() {
+            if let g = predictGhost?() {
                 DispatchQueue.main.async {
                     guard let self, self.isCurrent(gen), self.mode == .composing else { return }
                     self.ghost = g
@@ -569,12 +501,12 @@ public final class Session {
                 }
             }
         }
-        if done.wait(timeout: .now() + neuralDeadline) == .success {
-            if let refined = box.value { applyRefined(refined) }
-        } else {
-            box.markTimedOut()
-            if let refined = box.value { applyRefined(refined) }
+        _ = done.wait(timeout: .now() + neuralDeadline)
+        let ready = result.withLock {
+            $0.waiting = false
+            return $0.segments
         }
+        if let ready { applyRefined(ready) }
     }
 
     private func applyRefined(_ refined: [Segment]) {
@@ -583,17 +515,18 @@ public final class Session {
         live = refined
     }
 
-    private func enterSelecting() {
+    private func enterSelecting(_ parts: [Segment], chosen: Bool = false) {
         bumpGeneration()
         ghost = nil
         mode = .selecting
         heldBeforeSelecting = held
         pinsBeforeSelecting = pins
         heldInSelection = held.count
-        segments = held + live
+        segments = held + parts
         held = []
-        explicit = Array(repeating: false, count: segments.count)
+        explicit = []
         focus = min(heldInSelection, segments.count - 1)
+        if chosen { explicit.insert(focus) }
         loadCandidates()
     }
 
@@ -602,40 +535,19 @@ public final class Session {
         let current = segments[focus]
         candidateBase = (segments, explicit, focus, pins)
         latinOptions = [:]
-        if Self.isLatin(current) {
-            let raw = current.reading
-            var list = [current]
-            let unk = converter.dictionary.unknownId
-            var forms = [mixed?.form(raw.lowercased()) ?? raw, raw, raw.lowercased(), raw.prefix(1).uppercased() + raw.dropFirst().lowercased(), raw.uppercased()]
-            if raw == "w" { forms.append("ｗ") }
-            var kana = Composer()
-            for c in raw.lowercased() { kana.input(c) }
-            kana.flush()
-            if !kana.kana.contains(where: \.isASCII) {
-                forms += converter.convert(kana.kana).prefix(1).map(\.text) + [kana.kana, kana.kana.katakana]
+        let latin = Self.isLatin(current)
+        if latin {
+            candidates = MixedPiece.latinCandidates(for: current, mixed: mixed, converter: converter)
+        } else {
+            candidates = [current] + converter.segmentCandidates(current.reading).filter { $0.surface != current.surface }
+            if let other = Width.toggled(current.surface) ?? Width.halvedNearAlnum(current.surface) {
+                candidates.removeAll { $0.surface == other }
+                candidates.insert(Segment(reading: current.reading, surface: other, lid: current.lid, rid: current.rid, cost: current.cost), at: 1)
             }
-            for f in forms where !list.contains(where: { $0.surface == f }) {
-                list.append(Segment(reading: raw, surface: f, lid: unk, rid: unk, cost: 3000))
-            }
-            candidates = list
-            candidateIndex = 0
-            addSpacingVariant()
-            addWholeRaw()
-            return
         }
-        var list = converter.segmentCandidates(current.reading)
-        if let i = list.firstIndex(where: { $0.surface == current.surface }) {
-            list.remove(at: i)
-        }
-        list.insert(current, at: 0)
-        if let other = Width.toggled(current.surface) ?? Width.halvedNearAlnum(current.surface) {
-            list.removeAll { $0.surface == other }
-            list.insert(Segment(reading: current.reading, surface: other, lid: current.lid, rid: current.rid, cost: current.cost), at: 1)
-        }
-        candidates = list
         candidateIndex = 0
         addSpacingVariant()
-        addLatinOptions()
+        if !latin { addLatinOptions() }
         addWholeRaw()
     }
 
@@ -647,51 +559,35 @@ public final class Session {
         let r = ranges[k]
         func letters(_ x: Range<Int>) -> Bool { raw[x].allSatisfy { $0.isASCII && $0.isLetter } }
         guard !r.isEmpty, letters(r) else { return }
-        var window = r
-        if k + 1 < ranges.count, !ranges[k + 1].isEmpty, letters(ranges[k + 1]) { window = r.lowerBound..<ranges[k + 1].upperBound }
-        let lower = raw.map { Character($0.lowercased()) }
-        var spans: [Range<Int>] = []
-        for lo in window.lowerBound..<r.upperBound {
-            for hi in (lo + 2)...max(lo + 2, min(window.upperBound, lo + 20)) where hi <= window.upperBound && hi > r.lowerBound {
-                if mixed.isWordLike(String(lower[lo..<hi])) { spans.append(lo..<hi) }
+        var end = r.upperBound
+        if k + 1 < ranges.count, letters(ranges[k + 1]) { end = ranges[k + 1].upperBound }
+        var spans = [r]
+        for lo in r {
+            for hi in stride(from: lo + 2, through: min(end, lo + 20), by: 1) {
+                let span = lo..<hi
+                if span != r, mixed.isWordLike(String(raw[span]).lowercased()) { spans.append(span) }
             }
         }
         let rawText = String(raw)
         var options: [(span: Range<Int>, pins: [Range<Int>], surface: String, cost: Double)] = []
-        for span in [r] + spans where !options.contains(where: { $0.span == span }) {
+        for span in spans {
             let newPins = pins.filter { !$0.overlaps(span) } + [span]
             guard let plan = mixed.plan(raw: rawText, pins: newPins, final: true) else { continue }
             let segs = segments(for: plan)
             guard let newRanges = Self.keyRanges(segs, raw: raw) else { continue }
-            let cover = min(r.lowerBound, span.lowerBound)..<max(r.upperBound, span.upperBound)
+            let cover = r.lowerBound..<max(r.upperBound, span.upperBound)
             let surface = zip(segs, newRanges).filter { $0.1.overlaps(cover) }.map(\.0.surface).joined()
             options.append((span, newPins, surface, mixed.cost(of: plan)))
         }
         guard let asTyped = options.first(where: { $0.span == r }) else { return }
         let words = options.filter { $0.span != r }.sorted { $0.cost < $1.cost }.prefix(2)
         let unk = converter.dictionary.unknownId
-        func make(_ o: (span: Range<Int>, pins: [Range<Int>], surface: String, cost: Double)) -> Segment {
-            Segment(reading: segments[focus].reading, surface: o.surface, lid: unk, rid: unk, cost: 6000)
+        for o in [asTyped] + words where !candidates.contains(where: { $0.surface == o.surface }) {
+            let at = o.span == r ? min(Self.candidatesPerPage - 1, candidates.count) : candidates.count
+            let segment = Segment(reading: segments[focus].reading, surface: o.surface, lid: unk, rid: unk, cost: 6000)
+            candidates.insert(segment, at: at)
+            latinOptions[at] = (o.span, o.pins)
         }
-        var added: [(Segment, (span: Range<Int>, pins: [Range<Int>]))] = []
-        for o in [asTyped] + words where !candidates.contains(where: { $0.surface == o.surface }) && !added.contains(where: { $0.0.surface == o.surface }) {
-            added.append((make(o), (o.span, o.pins)))
-        }
-        guard !added.isEmpty else { return }
-        var list = candidates
-        var at = min(Self.candidatesPerPage - 1, list.count)
-        if added[0].1.span == r {
-            list.insert(added[0].0, at: at)
-            latinOptions[at] = added[0].1
-            added.removeFirst()
-        }
-        at = list.count
-        for (seg, option) in added {
-            latinOptions[at] = option
-            list.append(seg)
-            at += 1
-        }
-        candidates = list
     }
 
     static let candidatesPerPage = 9
@@ -699,49 +595,43 @@ public final class Session {
     static func keyRanges(_ segs: [Segment], raw: [Character]) -> [Range<Int>]? {
         var out: [Range<Int>] = []
         var at = 0
-        var i = 0
-        while i < segs.count {
-            if isLatin(segs[i]) {
-                let word = Array(segs[i].reading)
-                guard at + word.count <= raw.count, Array(raw[at..<(at + word.count)]) == word else { return nil }
-                out.append(at..<(at + word.count))
-                at += word.count
-                i += 1
+        var rest = segs[...]
+        while let first = rest.first {
+            if isLatin(first) {
+                guard raw[at...].starts(with: first.reading) else { return nil }
+                let end = at + first.reading.count
+                out.append(at..<end)
+                at = end
+                rest.removeFirst()
                 continue
             }
-            var j = i
-            while j < segs.count, !isLatin(segs[j]) { j += 1 }
-            let target = segs[i..<j].map(\.reading).joined()
-            let next = j < segs.count ? Array(segs[j].reading) : nil
-            var c = Composer()
-            var e = at
-            var found: (end: Int, units: [(kana: String, raw: String)])?
-            while e < raw.count {
-                c.input(raw[e])
-                e += 1
-                var f = c
-                f.flush()
-                guard f.kana.count <= target.count + 2 else { break }
-                guard f.kana == target else { continue }
-                let fits = next.map { n in e + n.count <= raw.count && Array(raw[e..<(e + n.count)]) == n } ?? (e == raw.count)
-                if fits { found = (e, f.unitPieces); break }
-            }
-            guard let found else { return nil }
-            var unitIndex = 0, kanaAt = 0, rawAt = at
-            var kanaEnd = 0
-            for k in i..<(j - 1) {
-                kanaEnd += segs[k].reading.count
-                let start = rawAt
-                while unitIndex < found.units.count, kanaAt < kanaEnd {
-                    kanaAt += found.units[unitIndex].kana.count
-                    rawAt += found.units[unitIndex].raw.count
-                    unitIndex += 1
+            let kana = rest.prefix { !isLatin($0) }
+            rest = rest.dropFirst(kana.count)
+            let target = kana.map(\.reading).joined()
+            var composer = Composer()
+            var matched = false
+            for index in raw.indices.dropFirst(at) {
+                composer.input(raw[index])
+                let end = index + 1
+                guard rest.first.map({ raw[end...].starts(with: $0.reading) }) ?? (end == raw.count) else { continue }
+                var final = composer
+                final.flush()
+                guard final.kana == target else { continue }
+                var units = final.units[...]
+                var remaining = 0
+                for segment in kana {
+                    let start = at
+                    remaining += segment.reading.count
+                    while remaining > 0, let unit = units.popFirst() {
+                        remaining -= unit.display.count
+                        at += unit.raw.count
+                    }
+                    out.append(start..<at)
                 }
-                out.append(start..<rawAt)
+                matched = true
+                break
             }
-            out.append(rawAt..<found.end)
-            at = found.end
-            i = j
+            guard matched else { return nil }
         }
         guard at == raw.count else { return nil }
         return out
@@ -791,21 +681,21 @@ public final class Session {
             mixedPlan = plan
             let segs = segments(for: plan)
             segments = Array(segments[..<heldInSelection]) + segs
-            explicit = Array(explicit[..<heldInSelection]) + Array(repeating: false, count: segs.count)
+            explicit = explicit.filter { $0 < heldInSelection }
             let ranges = Self.keyRanges(segs, raw: Array(composer.raw)) ?? []
             focus = heldInSelection + (ranges.firstIndex { $0.contains(option.span.lowerBound) } ?? 0)
             return
         }
         if index == wholeRawIndex {
             segments = Array(segments[..<focus]) + [candidates[index]]
-            explicit = Array(explicit[..<focus]) + [false]
+            explicit = explicit.filter { $0 < focus }
             loadCandidates()
             return
         }
         candidateIndex = index
         if segments[focus].surface != candidates[index].surface {
             segments[focus] = candidates[index]
-            explicit[focus] = true
+            explicit.insert(focus)
         } else {
             segments[focus].unspaced = candidates[index].unspaced
         }
@@ -826,24 +716,21 @@ public final class Session {
         let tail = String(raw[end...])
         let remaining = pins.filter { $0.lowerBound >= end && !$0.overlaps(current) }
         let local = remaining.map { ($0.lowerBound - end)..<($0.upperBound - end) }
-        let rest: [Segment]
-        if tail.isEmpty {
-            rest = []
-        } else if let plan = mixed.plan(raw: tail, pins: local, final: true) {
-            rest = segments(for: plan)
-        } else {
-            var suffix = Composer()
-            for key in tail { suffix.input(key) }
-            suffix.flush()
-            rest = converter.convert(suffix.kana).first?.segments ?? []
-        }
+        let rest = mixed.plan(raw: tail, pins: local, final: true).map(segments(for:))
+            ?? converter.convert(Composer(tail, final: true).kana).first?.segments ?? []
         guard tail.isEmpty || !rest.isEmpty else { return }
         pins = pins.filter { $0.upperBound <= span.lowerBound } + [span] + remaining
         pinCycle = nil
-        segments[focus].reading = word
-        segments[focus].surface = mixed.form(word)
-        segments.replaceSubrange((focus + 1)..., with: rest)
-        explicit.replaceSubrange(focus..., with: [true] + Array(repeating: false, count: rest.count))
+        var first = segments[focus]
+        first.reading = word
+        first.surface = mixed.form(word)
+        replaceFocused(first, rest: rest)
+    }
+
+    private func replaceFocused(_ first: Segment, rest: [Segment]) {
+        segments.replaceSubrange(focus..., with: [first] + rest)
+        explicit = explicit.filter { $0 < focus }
+        explicit.insert(focus)
         loadCandidates()
     }
 
@@ -859,10 +746,8 @@ public final class Session {
         let head = String(reading[..<newLength])
         let tail = String(reading[newLength...])
         guard let first = converter.segmentCandidates(head, limit: 1).first else { return }
-        let rest = tail.isEmpty ? [] : (converter.convert(tail, leftRid: first.rid).first?.segments ?? [])
-        segments = Array(segments[..<focus]) + [first] + rest
-        explicit = Array(explicit[..<focus]) + [true] + Array(repeating: false, count: rest.count)
-        loadCandidates()
+        let rest = converter.convert(tail, leftRid: first.rid).first?.segments ?? []
+        replaceFocused(first, rest: rest)
     }
 
     private func transliterate(_ key: Key) {
@@ -877,22 +762,14 @@ public final class Session {
         }
         let unk = converter.dictionary.unknownId
         let converted = Segment(reading: reading, surface: surface, lid: unk, rid: unk, cost: 6000)
-        bumpGeneration()
-        ghost = nil
-        if mode == .selecting {
-            segments = [converted]
-            explicit = [key != .latin]
-            focus = 0
+        if mode == .composing {
+            enterSelecting([converted], chosen: key != .latin)
         } else {
-            heldBeforeSelecting = held
-            heldInSelection = held.count
-            segments = held + [converted]
-            explicit = Array(repeating: false, count: held.count) + [key != .latin]
-            focus = held.count
-            held = []
+            segments = [converted]
+            focus = 0
+            explicit = key == .latin ? [] : [0]
+            loadCandidates()
         }
-        mode = .selecting
-        loadCandidates()
     }
 
     private func commitSelection() {
@@ -904,6 +781,11 @@ public final class Session {
     private func holdSelection() {
         learnSelection()
         held = segments
+        clearComposition()
+        mode = .composing
+    }
+
+    private func clearComposition() {
         segments = []
         candidates = []
         wholeRawIndex = nil
@@ -916,7 +798,6 @@ public final class Session {
         live = []
         ghost = nil
         ghostSuppressed = false
-        mode = .composing
     }
 
     private func learnSelection() {
@@ -924,7 +805,7 @@ public final class Session {
         let now = userModel.now()
         learnLatin(Array(segments.dropFirst(heldInSelection)))
         heldInSelection = 0
-        for (i, seg) in segments.enumerated() where explicit[i] {
+        for (i, seg) in segments.enumerated() where explicit.contains(i) {
             if Self.isLatin(seg) {
                 if !seg.surface.allSatisfy(\.isASCII) { mixed?.lexicon.reject(seg.reading.lowercased()) }
                 continue
@@ -933,7 +814,7 @@ public final class Session {
             userModel.learnChoice(reading: seg.reading, surface: seg.surface, lid: seg.lid, rid: seg.rid, cost: seg.cost, topCost: top)
             recentChoices.append((seg.reading, seg.surface, now))
         }
-        explicit = Array(repeating: false, count: segments.count)
+        explicit = []
     }
 
     public static let redoWindow: Double = 60
@@ -981,19 +862,8 @@ public final class Session {
         heldEdited = false
         heldBeforeSelecting = []
         let gen = bumpGeneration()
-        composer.clear()
-        mixedPlan = nil
-        pins = []
-        pinCycle = nil
+        clearComposition()
         mode = .idle
-        live = []
-        segments = []
-        candidates = []
-        wholeRawIndex = nil
-        latinOptions = [:]
-        candidateBase = nil
-        ghostSuppressed = false
-        ghost = nil
         guard !text.isEmpty else { return }
         onCommit?(shown)
         let now = userModel.now()
@@ -1014,20 +884,7 @@ public final class Session {
             return
         }
         guard let neural else { return }
-        let context = leftContext
-        let habit = habitHint()
-        let converter = self.converter
-        let cancelled = { [weak self] in !(self?.isCurrent(gen) ?? false) }
-        let work: () -> Ghost? = {
-            guard let p = neural.predict(readingPrefix: "", leftContext: context, habit: habit, isCancelled: cancelled),
-                  p.reading.count >= 3, p.confidence >= 0.45 else { return nil }
-            var out = converter.convert(p.reading).first?.text
-            if let o = neural.convert(reading: p.reading, leftContext: context, isCancelled: cancelled),
-               converter.match(reading: p.reading, surface: o) != nil {
-                out = o
-            }
-            return out.map { Ghost(text: $0, reading: p.reading, source: .neural) }
-        }
+        let work = prediction(neural, prefix: "", context: leftContext, gen: gen)
         if runsNeuralInline {
             ghost = work()
             return
@@ -1090,32 +947,6 @@ public final class Session {
     }
 }
 
-private final class ResultBox {
-    private let lock = NSLock()
-    private var stored: [Segment]?
-    private var timeout = false
-
-    var value: [Segment]? {
-        lock.lock(); defer { lock.unlock() }
-        return stored
-    }
-
-    var timedOut: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return timeout
-    }
-
-    func set(_ v: [Segment]?) {
-        lock.lock(); defer { lock.unlock() }
-        stored = v
-    }
-
-    func markTimedOut() {
-        lock.lock(); defer { lock.unlock() }
-        timeout = true
-    }
-}
-
 enum Width {
     private static let specials: [Character: Character] = [
         "、": ",", "。": ".", "・": "/", "「": "[", "」": "]", "〜": "~", "ー": "-", "”": "\"",
@@ -1136,7 +967,7 @@ enum Width {
 
     static func halvedNearAlnum(_ s: String) -> String? {
         let chars = Array(s)
-        func alnum(_ i: Int) -> Bool { i >= 0 && i < chars.count && chars[i].isASCII && (chars[i].isLetter || chars[i].isNumber) }
+        func alnum(_ i: Int) -> Bool { chars.indices.contains(i) && Spacing.isAlnum(chars[i]) }
         var out = chars
         for (i, c) in chars.enumerated() where !c.isLetter && !c.isNumber && (alnum(i - 1) || alnum(i + 1)) {
             if let h = toHalf(c) { out[i] = h }

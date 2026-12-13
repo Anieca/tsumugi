@@ -69,6 +69,31 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(commits, ["w", "w", "ｗ"])
     }
 
+    func testTerminalFormSharesRawKeysWithThePreview() throws {
+        for raw in ["w", "sorew", "Tabdesuw"] {
+            let final = try XCTUnwrap(segmenter.plan(raw: raw, final: true))
+            XCTAssertEqual(final.pieces.last?.role, .literal)
+            XCTAssertEqual(final.pieces.last?.text, "ｗ")
+            XCTAssertEqual(final.pieces.map(\.raw).joined(), raw)
+            XCTAssertEqual(final.pending, "")
+            XCTAssertEqual(final.hasEnglish, raw == "Tabdesuw")
+            if let preview = segmenter.plan(raw: raw) {
+                XCTAssertEqual(preview.pieces.map(\.raw).joined() + preview.pending, raw)
+                XCTAssertEqual(preview.pending, "w")
+            }
+        }
+        XCTAssertEqual(segmenter.plan(raw: "w", pins: [0..<1], final: true)?.pieces.last?.role, .latin)
+        XCTAssertNotEqual(segmenter.plan(raw: "soreww", final: true)?.pieces.last?.role, .literal)
+    }
+
+    func testNumberedNamesRespectKanaBoundariesAndPins() {
+        XCTAssertEqual(pieces("konoiPad9desu"), ["この", "[iPad]", "9です"])
+        XCTAssertEqual(pieces("konoAPI2desu"), ["この", "[API]", "2です"])
+        XCTAssertEqual(pieces("iOS18desu"), ["[iOS]", "18です"])
+        let pinned = segmenter.plan(raw: "iPad9desu", pins: [1..<4], final: true)
+        XCTAssertEqual(pinned?.pieces.map(\.text), ["い", "Pad", "9です"])
+    }
+
     func testPlan() {
         XCTAssertEqual(pieces("tabdenaosu"), ["[Tab]", "でなおす"])
         XCTAssertEqual(pieces("korehanotiondesu"), ["これは", "[Notion]", "です"])
@@ -197,6 +222,18 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(commits.last?.hasPrefix("まいん"), true)
         type("maindesu")
         XCTAssertNotEqual(session.view.segments.first, "main")
+    }
+
+    func testBackspaceKeepsMixedPrefixAndChosenSegments() throws {
+        type("kisya")
+        session.handle(.space)
+        session.handle(.space)
+        let chosen = try XCTUnwrap(session.view.segments.first)
+        type("tabkonn")
+        session.handle(.backspace)
+        XCTAssertEqual(session.view.markedText, chosen + "Tabこ")
+        session.commitAll()
+        XCTAssertEqual(commits, [chosen + "Tabこ"])
     }
 
     func testBackspaceUndoesEnglish() {

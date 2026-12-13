@@ -20,7 +20,6 @@ public final class WritingLog {
     private let now: () -> Date
     private let lock = NSLock()
     private var pending: (kind: Kind, app: String, text: String, count: Int, at: Date)?
-    /// 前の snapshot のあとに何か入れたか・消したか (アプリごと)。変わっていなければ snapshot を残さない。
     private var dirty: Set<String> = []
     private var lastSnapshot: [String: String] = [:]
 
@@ -45,7 +44,6 @@ public final class WritingLog {
 
     public func fix(from: String, to: String, app: String?) { record(.fix, app: app, text: from, to: to) }
 
-    /// カーソルの手前の文章。前の snapshot から何も打っていなければ残さない。
     public func snapshot(_ text: String, app: String?) { record(.snapshot, app: app, text: text) }
 
     public func flush() {

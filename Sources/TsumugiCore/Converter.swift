@@ -1,6 +1,5 @@
 import Foundation
 
-/// 文節。変換結果の最小の編集単位。
 public struct Segment: Equatable {
     public var reading: String
     public var surface: String
@@ -8,7 +7,6 @@ public struct Segment: Equatable {
     public var rid: UInt16
     /// 文節内部のコスト (語のコスト + 文節内の接続コスト)。
     public var cost: Int32
-    /// ユーザーの学習結果に由来するか。
     public var learned: Bool
     /// 英数字と日本語のあいだの空白を、この文節には入れない (候補で「空けない形」を選んだとき)。
     public var unspaced: Bool
@@ -31,7 +29,6 @@ public struct Conversion: Equatable {
     public var reading: String { segments.map(\.reading).joined() }
 }
 
-/// ラティスを組んで Viterbi で最小コスト経路を求める、かな漢字変換の本体。
 public final class Converter {
     public let dictionary: SystemDictionary
     public let userModel: UserModel?
@@ -43,8 +40,6 @@ public final class Converter {
         self.dictionary = dictionary
         self.userModel = userModel
     }
-
-    // MARK: ラティス
 
     enum Kind {
         case dict(SystemDictionary.Entry)
@@ -112,7 +107,6 @@ public final class Converter {
         while i < n {
             if chars[i].isKana {
                 add(Node(start: i, end: i + 1, lid: unk, rid: unk, wcost: 12000, kind: .text(String(chars[i]))))
-                // 未知のカタカナ語
                 var j = i + 1
                 while j < n, chars[j].isKana, j - i < 12 {
                     j += 1
@@ -149,7 +143,6 @@ public final class Converter {
     private func viterbi(_ lat: inout Lattice, leftRid: UInt16) {
         let n = lat.chars.count
         for pos in 0..<n {
-            // 左側のノードを右文脈 ID ごとに最良 1 つへまとめてから接続を試す
             var left: [(rid: UInt16, cost: Int32, node: Int)] = []
             if pos == 0 {
                 left = [(leftRid, 0, -1)]
@@ -221,9 +214,6 @@ public final class Converter {
         Conversion(segments: segments(path, chars: lat.chars), cost: cost)
     }
 
-    // MARK: 変換
-
-    /// 読み全体を変換し、コストの低い順に最大 nbest 件返す。
     public func convert(_ reading: String, nbest: Int = 1, leftRid: UInt16 = 0) -> [Conversion] {
         guard !reading.isEmpty else { return [] }
         var lat = buildLattice(reading)
@@ -235,7 +225,7 @@ public final class Converter {
             while p >= 0 { path.append(lat.nodes[p]); p = lat.nodes[p].prev }
             return [conversion(lat, path: path.reversed(), cost: lat.total)]
         }
-        return nBest(lat, count: nbest, leftRid: leftRid)
+        return nBest(lat, count: nbest)
     }
 
     private struct Partial {
@@ -246,7 +236,7 @@ public final class Converter {
     }
 
     /// 後ろ向き A* で上位 N 件を列挙する。
-    private func nBest(_ lat: Lattice, count: Int, leftRid: UInt16) -> [Conversion] {
+    private func nBest(_ lat: Lattice, count: Int) -> [Conversion] {
         var arena: [Partial] = []
         var heap = Heap()
         let n = lat.chars.count
@@ -343,7 +333,6 @@ public final class Converter {
         return conversion(lat, path: path.reversed(), cost: states[end].cost + dictionary.connection(rid: last.rid, lid: 0))
     }
 
-    /// 1 つの文節として読みを変換したときの候補一覧。
     public func segmentCandidates(_ reading: String, limit: Int = 60) -> [Segment] {
         var out: [Segment] = []
         var seen = Set<String>()
@@ -356,7 +345,6 @@ public final class Converter {
         }
         let nbest = convert(reading, nbest: 10)
         if let first = nbest.first { push(merged(first)) }
-        // 学習済み・辞書の単語をコスト順に
         var words: [Segment] = []
         if let userModel {
             for (w, cost) in userModel.learnedWords(reading: reading) {
@@ -382,7 +370,6 @@ public final class Converter {
     }
 }
 
-/// (コスト, 値) の最小ヒープ。
 struct Heap {
     private var items: [(Int32, Int)] = []
 

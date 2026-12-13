@@ -120,8 +120,8 @@ theorem resolve_raw (us : List Seg) (p : List Char) :
     rawOf (resolve us p).1 ++ (resolve us p).2 = rawOf us ++ p := by
   fun_induction resolve us p <;> simp_all [rawOf]
 
-theorem fixDecimal_raw (us : List Seg) : rawOf (fixDecimal us) = rawOf us := by
-  unfold fixDecimal
+theorem fixNumericSeparator_raw (us : List Seg) : rawOf (fixNumericSeparator us) = rawOf us := by
+  unfold fixNumericSeparator
   split
   · next last prev rest heq =>
     have hus : us = us.dropLast ++ [last] := by
@@ -186,9 +186,9 @@ theorem inputCore_good_raw (c : Composer) (ch : Char) (hd : c.direct = false) (h
       cases hq : isPrefix [ch]
       · rfl
       · simp [latinChar_of_isPrefix hq] at hl'
-    · have hfix : rawOf (if (ch.isDigit && c.pending.isEmpty) = true then fixDecimal c.units else c.units)
-          = rawOf c.units := by split <;> simp [fixDecimal_raw]
-      have := resolve_raw (if (ch.isDigit && c.pending.isEmpty) = true then fixDecimal c.units else c.units)
+    · have hfix : rawOf (if (ch.isDigit && c.pending.isEmpty) = true then fixNumericSeparator c.units else c.units)
+          = rawOf c.units := by split <;> simp [fixNumericSeparator_raw]
+      have := resolve_raw (if (ch.isDigit && c.pending.isEmpty) = true then fixNumericSeparator c.units else c.units)
         (c.pending ++ [ch])
       simp only [Composer.raw, rawOf] at this hfix ⊢
       rw [this, hfix]; simp

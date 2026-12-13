@@ -34,7 +34,6 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(n.count, 8)
         XCTAssertEqual(Set(n.map(\.text)).count, 8)
         XCTAssertTrue(zip(n, n.dropFirst()).allSatisfy { $0.cost <= $1.cost })
-        // 読みは必ず保存される
         for conv in n { XCTAssertEqual(conv.reading, "こうせいをかくにんする") }
         XCTAssertEqual(c.match(reading: "かれのこうえんをきいた", surface: "彼の講演を聞いた")?.text, "彼の講演を聞いた")
         XCTAssertNil(c.match(reading: "かれのこうえんをきいた", surface: "彼の講演を見た"))
@@ -48,20 +47,17 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.handle(.enter))
         XCTAssertEqual(commits, ["今日はいい天気ですね"])
         XCTAssertFalse(session.view.isComposing)
-        // 未入力のときのキーはアプリに渡す
         XCTAssertFalse(session.handle(.enter))
         XCTAssertFalse(session.handle(.tab))
     }
 
     func testTransliterateKeepsHeldVisible() {
-        // 候補を選んで続けて打ち、カタカナキーを押しても、残しておいた変換は見えたまま
         type("kyou")
         session.handle(.space)
         type("ha")
         session.handle(.katakana)
         XCTAssertEqual(session.view.segments, ["今日", "ハ"])
         XCTAssertEqual(session.view.focus, 1)
-        // Esc で戻っても消えない
         session.handle(.escape)
         XCTAssertEqual(session.view.markedText, "今日は")
         session.handle(.katakana)
@@ -71,12 +67,10 @@ final class SessionTests: XCTestCase {
 
     func testSpacingIsPartOfConversion() {
         session.autoSpacing = true
-        // 未確定のときから空白が見え、確定はそのとおりに入る
         type("3kennkakuninnsimasita")
         XCTAssertEqual(session.view.markedText, "3 件確認しました")
         session.handle(.enter)
         XCTAssertEqual(commits, ["3 件確認しました"])
-        // 覚える言い回しには空白を入れない
         XCTAssertEqual(user.completePhrase(readingPrefix: "3けんか")?.surface, "3件確認しました")
     }
 
@@ -100,14 +94,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.view.markedText, " です")
         session.tailProvider = { "OK " }
         XCTAssertEqual(session.view.markedText, "です")
-        // 空白を入れない設定なら、今までどおり何も足さない
         session.tailProvider = { "OK" }
         session.autoSpacing = false
         XCTAssertEqual(session.view.markedText, "です")
     }
 
     func testDigitsAndSymbolsCompose() {
-        // 数字も入力中になり、既定は半角。Space 2 回で全角になる
         type("2026")
         XCTAssertTrue(session.view.isComposing)
         session.handle(.enter)
@@ -117,12 +109,23 @@ final class SessionTests: XCTestCase {
         session.handle(.space)
         session.handle(.enter)
         XCTAssertEqual(commits.last, "２０２６")
-        // 全角にした記号は、Space 2 回で半角に戻せる
         type("(")
         session.handle(.space)
         session.handle(.space)
         session.handle(.enter)
         XCTAssertEqual(commits.last, "(")
+    }
+
+    func testBackspaceShowsReadingUntilNextKey() {
+        type("konn")
+        session.handle(.backspace)
+        XCTAssertEqual(session.view.markedText, "こ")
+        XCTAssertNil(session.view.ghost)
+        type("i")
+        XCTAssertEqual(session.view.markedText, "恋")
+        session.handle(.backspace)
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["こ"])
     }
 
     func testPendingRomajiAndBackspace() {
@@ -139,7 +142,6 @@ final class SessionTests: XCTestCase {
     func testCandidateSelectionLearns() {
         type("kouseiwokakuninsuru")
         let first = session.view.markedText
-        // 1 回目の Space は候補を開くだけ。いまの変換を選んだまま
         session.handle(.space)
         XCTAssertEqual(session.view.focus, 0)
         XCTAssertEqual(session.view.candidateIndex, 0)
@@ -152,12 +154,10 @@ final class SessionTests: XCTestCase {
         session.handle(.enter)
         XCTAssertNotEqual(commits.last, first)
         XCTAssertTrue(commits.last!.hasPrefix(picked))
-        // 次からは選んだ表記が最初に出る
         type("kouseiwokakuninsuru")
         XCTAssertTrue(session.view.markedText.hasPrefix(picked))
     }
 
-    /// Space を 1 回押して Enter しても、ライブ変換のまま確定し、何も覚えない。
     func testSingleSpaceThenEnterKeepsLiveConversion() {
         type("kono")
         let live = session.view.markedText
@@ -167,7 +167,6 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(user.stats.words, 0)
     }
 
-    /// 選んで確定した変換を、すぐに同じ読みで別の表記に直したら、前の選択を忘れる。
     func testQuickRedoUnlearnsHastyChoice() {
         type("kisya")
         let original = session.view.markedText
@@ -249,7 +248,6 @@ final class SessionTests: XCTestCase {
     }
 
     func testTypingAfterSelectionDoesNotCommit() {
-        // 候補を選んだあとに続けて打っても確定せず、Enter でまとめて確定する
         type("kisya")
         session.handle(.space)
         session.handle(.space)
@@ -267,7 +265,6 @@ final class SessionTests: XCTestCase {
         session.handle(.space)
         session.handle(.space)
         let chosen = try! XCTUnwrap(session.view.segments.first)
-        // Esc 1 回目は続けて打った分だけ、Backspace は残した変換を 1 字ずつ消す
         type("ko")
         session.handle(.escape)
         XCTAssertEqual(session.view.markedText, chosen)
@@ -298,7 +295,6 @@ final class SessionTests: XCTestCase {
         session.handle(.tab)
         XCTAssertEqual(commits.count, 2)
         XCTAssertEqual(commits.last, "お世話になっております")
-        // Esc は先読みだけを消し、入力は残す
         type("osewa")
         XCTAssertNotNil(session.view.ghost)
         session.handle(.escape)
@@ -325,7 +321,6 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(g?.text, commits[1])
         XCTAssertTrue(session.handle(.tab))
         XCTAssertEqual(commits.last, commits[1])
-        // 学習を止めている間は覚えない
         user.isPaused = true
         let before = user.stats.phrases
         type("himitunohanasi")
@@ -382,6 +377,25 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.view.markedText.first, " ")
     }
 
+    func testLateConversionUpdatesComposition() {
+        let gate = DispatchSemaphore(value: 0)
+        let llm = FakeNeural()
+        llm.conversion = { reading in
+            guard reading == "こうえん" else { return nil }
+            guard gate.wait(timeout: .now() + 2) == .success else { return nil }
+            return "講演"
+        }
+        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
+        session.neuralDeadline = 0
+        session.predictionEnabled = false
+        let updated = expectation(description: "変換の反映")
+        session.onAsyncUpdate = { updated.fulfill() }
+        type("kouenn")
+        gate.signal()
+        wait(for: [updated], timeout: 3)
+        XCTAssertEqual(session.view.markedText, "講演")
+    }
+
     func testAppContextIsUsedAsLeftContext() {
         let llm = FakeNeural()
         session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
@@ -428,7 +442,6 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(user.habit(after: "つむぎか")?.next, ["ぶ": 1])
         // 別のまとまりの先頭とはつながない
         XCTAssertNil(user.habit(after: "いしいです。")?.next["お"])
-        // 手がかりが短すぎるときは何も言わない
         XCTAssertNil(user.habit(after: "つむ"))
         // セッションは、確定した読みを書き癖として記録し、予測のときに LLM へ渡す
         let llm = FakeNeural()
@@ -451,7 +464,6 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(Romaji.isTyping("", toward: ""))
     }
 
-    /// 入力中に英数へ切り替えても確定せず、英字を半角のまま足し、かなに戻ればローマ字に戻る。
     func testSwitchingToLatinKeepsComposition() {
         type("kore")
         session.setDirectInput(true)
@@ -470,7 +482,6 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(commits[0].hasPrefix("これiPhone 15,"))
     }
 
-    /// 打ちかけのローマ字は切り替えた時点で文字にする。何も入力していなければ打鍵はアプリへ。
     func testLatinModeFlushesPendingAndPassesThroughWhenIdle() {
         type("kan")
         session.setDirectInput(true)
@@ -492,14 +503,12 @@ final class SessionTests: XCTestCase {
         session.handle(.enter)
         type("1,000.5")
         session.handle(.enter)
-        // 数字のあとでも、続かなければ句読点のまま
         type("300desu.")
         session.handle(.enter)
         XCTAssertEqual(commits, ["3.14", "1,000.5", "300です。"])
     }
 
     func testHalfWidthSymbolCandidate() {
-        // 英数字に隣り合う記号を半角にした形が、2 番目の候補に出る
         XCTAssertEqual(Width.halvedNearAlnum("3。14 です"), "3.14 です")
         XCTAssertEqual(Width.halvedNearAlnum("v1。2"), "v1.2")
         XCTAssertNil(Width.halvedNearAlnum("です。"))
@@ -513,7 +522,6 @@ final class SessionTests: XCTestCase {
         type("a_b")
         session.handle(.space)
         XCTAssertEqual(session.view.candidates.last, "a_b")
-        // かなだけの入力には出さない
         session.handle(.escape)
         session.handle(.escape)
         session.handle(.escape)
@@ -523,16 +531,15 @@ final class SessionTests: XCTestCase {
     }
 }
 
-/// 呼ばれ方を記録するだけの LLM 役。
 private final class FakeNeural: NeuralAssist {
     var contexts: [String] = []
     var habits: [HabitHint?] = []
-    /// 続きの予測として返す読み。
     var prediction: String?
+    var conversion: ((String) -> String?)?
 
     func convert(reading: String, leftContext: String, isCancelled: () -> Bool) -> String? {
         contexts.append(leftContext)
-        return nil
+        return conversion?(reading)
     }
 
     func predict(readingPrefix: String, leftContext: String, habit: HabitHint?, isCancelled: () -> Bool) -> NeuralPrediction? {

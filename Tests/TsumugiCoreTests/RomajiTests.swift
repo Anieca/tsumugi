@@ -47,6 +47,24 @@ final class RomajiTests: XCTestCase {
         XCTAssertEqual(c3.kana, "Appla")
     }
 
+    func testNumericSeparatorsTrackBothNeighbors() {
+        for (mark, punctuation) in [("/", "・"), (".", "。"), (",", "、")] {
+            var c = type("6" + mark + "8")
+            XCTAssertEqual(c.kana, c.raw)
+            c.backspace()
+            XCTAssertEqual(c.kana, "6" + punctuation)
+            c.input("7")
+            XCTAssertEqual(c.kana, "6" + mark + "7")
+            XCTAssertEqual(type("ka" + mark + "8").kana, "か" + punctuation + "8")
+            XCTAssertEqual(type("6" + mark + "ki").kana, "6" + punctuation + "き")
+        }
+        var direct = Composer()
+        direct.direct = true
+        for key in "6/8" { direct.input(key) }
+        direct.backspace()
+        XCTAssertEqual(direct.kana, "6/")
+    }
+
     func testPending() {
         var c = type("kan")
         XCTAssertEqual(c.kana, "か")

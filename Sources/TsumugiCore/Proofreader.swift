@@ -33,8 +33,6 @@ public struct CorrectionEdit: Equatable {
 }
 
 extension Correction {
-    ///
-    ///
     // 外部: Chromium 系のアプリ (Electron) では、範囲を指定した置き換えだけだと Tab がアプリにも渡ってフォーカスが移る。範囲の指定なしで 2 文字以上入れると渡らない
     // 外部: 同じアプリで、範囲の指定なしで入れるのが 1 文字だとふつうの打鍵として扱われて失われ、範囲を指定する側が空文字列だと何も消えない
     public func edit(before: String) -> CorrectionEdit {
@@ -72,7 +70,33 @@ extension Correction {
     }
 }
 
-///
+struct LastSentence {
+    static let terminators: Set<Character> = ["。", "！", "？", "!", "?", "\n", "\r"]
+    let chars: [Character]
+    let range: Range<Int>
+    let cutMidway: Bool
+
+    init(_ text: String, startsMidway: Bool) {
+        let chars = Array(text)
+        self.chars = chars
+        var end = chars.count
+        while end > 0, Self.terminators.contains(chars[end - 1]) || chars[end - 1].isWhitespace { end -= 1 }
+        var start = end
+        while start > 0, !Self.terminators.contains(chars[start - 1]), end - start < 120 { start -= 1 }
+        range = start..<end
+        cutMidway = start > 0 ? !Self.terminators.contains(chars[start - 1]) : startsMidway
+    }
+
+    func correction(in part: Range<Int>, range: Range<Int>, replacement: String, margin: Int, gain: Float, textGain: Float) -> Correction {
+        let lo = part.lowerBound + range.lowerBound, hi = part.lowerBound + range.upperBound
+        let left = chars[part.lowerBound..<lo].suffix(margin), right = chars[hi..<part.upperBound].prefix(margin)
+        return Correction(from: String(chars[left.startIndex..<right.endIndex]),
+                          to: String(left) + replacement + String(right),
+                          tail: String(chars[lo...]), fixedTail: replacement + String(chars[hi...]),
+                          gain: gain, textGain: textGain)
+    }
+}
+
 public final class Proofreader {
     private let converter: Converter
     private let scorer: ProofreadScorer
@@ -96,10 +120,6 @@ public final class Proofreader {
         var textGain: Float
     }
 
-    private static let terminators: Set<Character> = ["。", "！", "？", "!", "?", "\n", "\r"]
-    private static let maxSentence = 120
-    private static let contextLimit = 290
-
     public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [], keeping: Set<String> = [],
                       isCancelled: () -> Bool = { false }) -> Correction? {
         candidates(text, startsMidway: startsMidway, isCancelled: isCancelled)
@@ -108,35 +128,16 @@ public final class Proofreader {
     }
 
     public func candidates(_ text: String, startsMidway: Bool = false, isCancelled: () -> Bool = { false }) -> [Correction] {
-        let chars = Array(text)
-        var end = chars.count
-        while end > 0, Self.terminators.contains(chars[end - 1]) || chars[end - 1].isWhitespace { end -= 1 }
-        var start = end
-        while start > 0, !Self.terminators.contains(chars[start - 1]), end - start < Self.maxSentence { start -= 1 }
-        let cutMidway = start > 0 && !Self.terminators.contains(chars[start - 1]) || start == 0 && (startsMidway || chars.count >= Self.contextLimit)
-
+        let sentence = LastSentence(text, startsMidway: startsMidway || text.count >= 290)
+        let chars = sentence.chars
         var all: [Correction] = []
-        var i = start
-        var first = true
-        while i < end {
-            guard Self.isJapanese(chars[i]) else { i += 1; continue }
-            var j = i
-            while j < end, Self.isJapanese(chars[j]) { j += 1 }
-            defer { i = j; first = false }
-            let headMayBeCutOff = first && cutMidway && i == start
-            if headMayBeCutOff { continue }
-            guard j - i >= 3 else { continue }
+        for run in chars[sentence.range].split(whereSeparator: { !Self.isJapanese($0) }) where run.count >= 3 {
+            if sentence.cutMidway && run.startIndex == sentence.range.lowerBound { continue }
             if isCancelled() { return [] }
-            let run = Array(chars[i..<j])
-            for f in found(run: String(run), left: String(chars[..<i].suffix(100)), isCancelled: isCancelled) {
-                let lo = max(0, f.range.lowerBound - 1), hi = min(run.count, f.range.upperBound + 1)
-                let c = Correction(
-                    from: String(run[lo..<hi]),
-                    to: String(run[lo..<f.range.lowerBound]) + f.replacement + String(run[f.range.upperBound..<hi]),
-                    tail: String(chars[(i + f.range.lowerBound)...]),
-                    fixedTail: f.replacement + String(chars[(i + f.range.upperBound)...]),
-                    gain: f.gain, textGain: f.textGain)
-                all.append(c)
+            let left = String(chars[..<run.startIndex].suffix(100))
+            for f in found(run: String(run), left: left, isCancelled: isCancelled) {
+                all.append(sentence.correction(in: run.indices, range: f.range, replacement: f.replacement,
+                                               margin: 1, gain: f.gain, textGain: f.textGain))
             }
         }
         return all
@@ -144,10 +145,7 @@ public final class Proofreader {
 
     private func found(run: String, left: String, isCancelled: () -> Bool) -> [Found] {
         let key = left.suffix(40) + "\u{0}" + run
-        lock.lock()
-        let hit = cache[key]
-        lock.unlock()
-        if let hit { return hit }
+        if let hit = lock.withLock({ cache[key] }) { return hit }
         guard let result = evaluate(run: run, left: left, isCancelled: isCancelled) else { return [] }
         lock.lock()
         if cache.count > 300 { cache.removeAll() }

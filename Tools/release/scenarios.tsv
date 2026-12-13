@@ -28,3 +28,9 @@ nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=m
 単芝を半角で確定	-	w <space> <pick:w> <enter>	commit=w
 英字指定した末尾は半角	-	w <latin> <enter>	commit=w
 単芝と同じ末尾の英単語	-	new <enter>	commit=new
+数字の間のスラッシュ	-	2026/6/8 <enter>	commit=2026/6/8
+数字の後ろを消す	-	6.8 <bs> <enter>	commit=6。
+日本語の後ろの製品名	-	konoiPad9desu <enter>	commit=この iPad9 です
+小文字と略語からなる製品名	-	iOS18desu <enter>	commit=iOS18 です
+英単語と略語からなる製品名	TSUMUGI_WORDS=mac	konomacOS15desu <enter>	commit=この macOS15 です
+日本語の母音を英字に含めない	-	konoAPI2desu <enter>	commit=この API2 です
