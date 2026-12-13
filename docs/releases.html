@@ -28,11 +28,23 @@
   <div class="wrap">
     <h2>リリースノート</h2>
     <p class="sub"><a href="./#install">インストール時のコマンド</a>をもう一度実行すると、最新版に更新できます。<br>
-    特定のバージョンを使う場合は、コマンド末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.9.8 sh</code> のように書き換えてください。</p>
+    特定のバージョンを使う場合は、コマンド末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.10.0 sh</code> のように書き換えてください。</p>
     <p>バージョン 1.0 までは、操作方法や学習データの形式が変わることがあります。</p>
 
+    <article class="release" id="v0.10.0">
+      <div class="ver"><strong>0.10.0<span class="latest">最新</span></strong><time datetime="2026-12-13">2026年12月13日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.10.0" aria-label="v0.10.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>「iPhone16 です」のように製品名を分けずに入力できます</h3>
+        <ul>
+          <li><span class="kind fix">修正</span> 日本語入力で「iPhone16desu」と打つと「い Phone16 です」に分かれる問題を修正しました。製品名と日本語の間にだけスペースが入ります。</li>
+          <li><span class="kind chg">改善</span> 入力メニューと確認画面で、学習データと入力記録の違いを明示しました。それぞれを削除するときに、どちらが残るか確認できます。</li>
+          <li><span class="kind chg">変更</span> 「入力内容をこの Mac に記録する」がオンの場合は、打ち直し率を比較するために Tsumugi のバージョンも記録します。初期設定はオフです。記録は外部に送信しません。</li>
+          <li><span class="kind new">新機能</span> 開発者向けに、公開文書を入力して 1,000 文字あたりの手動修正回数を測るコマンドを追加しました。リポジトリで <code>make longform-data</code> を実行してから <code>make longform</code> で測定できます。</li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v0.9.8">
-      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.8"><strong>0.9.8<span class="latest">最新</span></strong></a><time datetime="2026-12-13">2026年12月13日</time></div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.8"><strong>0.9.8</strong></a><time datetime="2026-12-13">2026年12月13日</time></div>
       <p class="internal">入力メソッドのコードに残す説明を、アプリごとの制約を中心に整理しました。</p>
     </article>
     <article class="release" id="v0.9.7">
