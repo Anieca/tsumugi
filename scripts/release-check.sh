@@ -8,7 +8,7 @@
 # CI の検査はこのスクリプトを呼ぶだけにして、手元と CI で中身がずれないようにする。
 set -e
 cd "$(dirname "$0")/.."
-ALL="test lean comments guard cli scenarios compare speed"
+ALL="test lean comments guard cli scenarios compare speed retype"
 CI_STEPS="test comments cli scenarios"
 case "${1:-}" in
   "") STEPS=$ALL ;;
@@ -57,7 +57,7 @@ if wants guard; then
   python3 Tools/insights/guard.py --diff "$(git describe --tags --abbrev=0)" > /dev/null || exit 1
 fi
 
-if wants cli || wants scenarios || wants compare || wants speed; then
+if wants cli || wants scenarios || wants compare || wants speed || wants retype; then
   step "CLI のビルド"
   swift build -c release --product tsumugi-cli > "$OUT/cli.log" 2>&1 || {
     echo "- ✗ CLI のビルドが落ちた ($OUT/cli.log)" >> "$OUT/report.md"; tail -30 "$OUT/cli.log"; exit 1; }
@@ -78,6 +78,12 @@ fi
 if wants speed; then
   step "速さ"
   python3 Tools/release/check.py speed
+fi
+
+if wants retype; then
+  step "技術文書の再入力と zenz の固定評価"
+  python3 -B Tools/eval/retype.py --check > "$OUT/retype.log" || { cat "$OUT/retype.log"; exit 1; }
+  tee -a "$OUT/report.md" < "$OUT/retype.log"
 fi
 
 if [ "$STEPS" = "$ALL" ]; then

@@ -1,6 +1,8 @@
 import Foundation
 
 public final class LatinLexicon {
+    static let maxLength = 30
+
     struct Entry: Codable {
         var forms: [String: Int] = [:]
         var rejected = 0
@@ -36,7 +38,7 @@ public final class LatinLexicon {
 
     public func learn(_ surface: String, weight: Int = 1) {
         let lower = surface.lowercased()
-        guard lower.count >= 2, lower.count <= 30, lower.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-" || $0 == "'") }) else { return }
+        guard lower.count >= 2, lower.count <= Self.maxLength, lower.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-" || $0 == "'") }) else { return }
         lock.withLock { words[lower, default: Entry()].forms[surface, default: 0] += weight }
         scheduleSave()
     }
@@ -271,7 +273,7 @@ public final class MixedSegmenter {
             let capitals = r[i...].prefix(while: \.isUppercase).count
             if capitals > 1 { words[i..<(i + capitals)] = 2000 }
             var knownEnd = i
-            for j in (i + 1)...min(n, i + 30) {
+            for j in (i + 1)...min(n, i + LatinLexicon.maxLength) {
                 let word = String(lower[i..<j])
                 if capitals > 0 {
                     if capitals > 1 && j <= i + capitals { continue }
@@ -366,6 +368,8 @@ public final class MixedSegmenter {
         var ranked: [(Int, Double)] = []
         for k in (dunder ? 0 : 1)...chars.count {
             let word = text(chars[..<k]).lowercased()
+            if !reversed, k == 1, k < chars.count, RomajiTable.prefixes.contains(word),
+               "aiueo".contains(chars[k]) { continue }
             var cost = word.isEmpty ? 0 : latinCost(word)
             if k < chars.count {
                 guard let p = parse(text(chars[k...]), allowPending: allowPending),

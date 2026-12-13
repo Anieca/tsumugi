@@ -342,6 +342,11 @@ final class MixedTests: XCTestCase {
         XCTAssertFalse(Spacing.needsSpace(after: "context", before: "manager"))
     }
 
+    func testShortIdentifierBoundary() {
+        XCTAssertEqual(pieces("_gamewo"), ["[_game]", "を"])
+        XCTAssertEqual(pieces("_xno"), ["[_x]", "の"])
+    }
+
     func testIdentifierIsKeptAsTyped() {
         XCTAssertEqual(pieces("is_editable"), ["[is_editable]"])
         XCTAssertEqual(pieces("konois_editablewo"), ["この", "[is_editable]", "を"])

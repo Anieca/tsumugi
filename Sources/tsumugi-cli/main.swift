@@ -265,14 +265,15 @@ case "quality":
     try Quality.run(dictionary: dict, corpus: root + "/Tools/eval/corpus-habit.tsv")
 case "eval":
     // 例: tsumugi-cli eval [-v] [コーパス]   先読みの省打鍵率と的中率
-    let rest = args.dropFirst().filter { $0 != "-v" }
+    let json = args.contains("--json")
+    let rest = args.dropFirst().filter { $0 != "-v" && $0 != "--json" }
     let docs = try PredictionEval.load(rest.first ?? root + "/Tools/eval/corpus.tsv")
     let model = ProcessInfo.processInfo.environment["TSUMUGI_NO_LLM"] == nil ? ZenzModel(path: modelPath) : nil
     let env = ProcessInfo.processInfo.environment
     if let v = env["TSUMUGI_TOKEN_P"].flatMap(Float.init) { model?.predictionTokenThreshold = v }
     if let v = env["TSUMUGI_TOTAL_P"].flatMap(Float.init) { model?.predictionThreshold = v }
     var ev = PredictionEval()
-    ev.verbose = args.contains("-v")
+    ev.verbose = !json && args.contains("-v")
     var total = PredictionEval.Tally()
     // 学習つきの計測 (TSUMUGI_EVAL_LEARN=1): 1 人の利用者が文書を順に書いていく想定で、学習内容を持ち越す。
     // 名前が warmup- で始まる文書は「これまでに書いた文章」として打つだけで、成績には数えない。
@@ -292,9 +293,16 @@ case "eval":
         let t = quiet.run(doc, session: session)
         if warmup { continue }
         total.add(t)
-        print(doc.name.padding(toLength: 16, withPad: " ", startingAt: 0), t.line)
+        if !json { print(doc.name.padding(toLength: 16, withPad: " ", startingAt: 0), t.line) }
     }
-    print("合計".padding(toLength: 16, withPad: " ", startingAt: 0), total.line)
+    if json {
+        let report = ["base": total.baseKeys, "keys": total.keys, "shown": total.shown, "accepted": total.accepted,
+                      "wrong": total.wrong + total.wrongSurface, "misconverted": total.misconverted,
+                      "model": model == nil ? 0 : 1]
+        FileHandle.standardOutput.write(try JSONEncoder().encode(report))
+    } else {
+        print("合計".padding(toLength: 16, withPad: " ", startingAt: 0), total.line)
+    }
 default:
     print("unknown command")
 }

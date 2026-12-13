@@ -9,6 +9,7 @@ from unittest.mock import patch
 import daily
 import longform
 import quality
+import retype
 
 
 class ComparisonTests(unittest.TestCase):
@@ -92,6 +93,21 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(self.decision(), "reject")
         self.new["longform"]["mdn"]["chars"] -= 2
         self.assertEqual(self.decision(), "invalid")
+
+    def test_fixed_limits_survive_daily_baseline_changes(self):
+        first = dict(units=175, input_keys=4814, manual=30, unresolved=5)
+        second = dict(first, manual=14, unresolved=4)
+        prediction = dict(model=1, base=520, shown=42, keys=313, wrong=17, misconverted=2)
+        self.assertEqual(list(retype.regressions(first, second, prediction)), [])
+        for row, fields in [(first, ["manual", "unresolved", "units"]),
+                            (second, ["manual", "unresolved", "input_keys"]),
+                            (prediction, ["keys", "wrong", "misconverted", "base"])]:
+            for field in fields:
+                row[field] += 1
+                self.assertTrue(list(retype.regressions(first, second, prediction)), field)
+                row[field] -= 1
+        self.assertTrue(list(retype.regressions(first, second, dict(prediction, model=0))))
+        self.assertTrue(list(retype.regressions(first, second, dict(prediction, shown=0))))
 
     def test_replay(self):
         rows = [dict(prefix="。", target=target, reading=reading, skip="") for target, reading in [

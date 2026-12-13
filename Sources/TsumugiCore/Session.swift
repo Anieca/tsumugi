@@ -559,11 +559,10 @@ public final class Session {
         let r = ranges[k]
         func letters(_ x: Range<Int>) -> Bool { raw[x].allSatisfy { $0.isASCII && $0.isLetter } }
         guard !r.isEmpty, letters(r) else { return }
-        var end = r.upperBound
-        if k + 1 < ranges.count, letters(ranges[k + 1]) { end = ranges[k + 1].upperBound }
+        let end = raw[r.upperBound...].prefix(LatinLexicon.maxLength).prefix(while: Spacing.isLatin).endIndex
         var spans = [r]
         for lo in r {
-            for hi in stride(from: lo + 2, through: min(end, lo + 20), by: 1) {
+            for hi in stride(from: lo + 2, through: min(end, lo + LatinLexicon.maxLength), by: 1) {
                 let span = lo..<hi
                 if span != r, mixed.isWordLike(String(raw[span]).lowercased()) { spans.append(span) }
             }
@@ -582,8 +581,13 @@ public final class Session {
         guard let asTyped = options.first(where: { $0.span == r }) else { return }
         let words = options.filter { $0.span != r }.sorted { $0.cost < $1.cost }.prefix(2)
         let unk = converter.dictionary.unknownId
-        for o in [asTyped] + words where !candidates.contains(where: { $0.surface == o.surface }) {
-            let at = o.span == r ? min(Self.candidatesPerPage - 1, candidates.count) : candidates.count
+        var ordered = [asTyped] + words
+        if let i = ordered.firstIndex(where: { $0.span.lowerBound == r.lowerBound && $0.span.upperBound > r.upperBound }),
+           !mixed.isWordLike(String(raw[r]).lowercased()) {
+            ordered.swapAt(0, i)
+        }
+        for (rank, o) in ordered.enumerated() where !candidates.contains(where: { $0.surface == o.surface }) {
+            let at = rank == 0 ? min(Self.candidatesPerPage - 1, candidates.count) : candidates.count
             let segment = Segment(reading: segments[focus].reading, surface: o.surface, lid: unk, rid: unk, cost: 6000)
             candidates.insert(segment, at: at)
             latinOptions[at] = (o.span, o.pins)

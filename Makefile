@@ -30,6 +30,7 @@ longform: dict
 quality quality-baseline quality-check: dict
 	swift build -c release --product tsumugi-cli
 	python3 -B Tools/eval/quality.py $(if $(filter quality,$@),measure,$(patsubst quality-%,%,$@))
+	$(if $(filter quality-check,$@),python3 -B Tools/eval/retype.py --check)
 
 test: dict       ## テスト
 	swift test

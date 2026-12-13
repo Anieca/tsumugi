@@ -190,6 +190,20 @@ final class LatinFallbackTests: XCTestCase {
         XCTAssertNotEqual(session.view.segments.first, "main")
     }
 
+    func testKnownWordBeforeItsFragmentAcrossSegments() throws {
+        for (raw, word, fragment) in [("footosimasu", "foo", "fo"), ("undefineddekakunin", "undefined", "un")] {
+            (session, _, _) = makeSession(presets: true)
+            type(raw)
+            session.handle(.space)
+            let candidates = session.view.candidates
+            let whole = try XCTUnwrap(candidates.firstIndex(of: word), raw)
+            let part = try XCTUnwrap(candidates.firstIndex(of: fragment), raw)
+            XCTAssertLessThan(whole, part)
+            choose(word)
+            XCTAssertEqual(session.view.segments.first, word)
+        }
+    }
+
     func testPresetAcrossKanaBoundaryCanBeTaught() {
         type("footosimasu")
         session.handle(.space)
