@@ -37,10 +37,7 @@ enum MixedEval {
         let lexicon = LatinLexicon(fileURL: nil)
         let seg = MixedSegmenter(converter: converter, lexicon: lexicon)
         let env = ProcessInfo.processInfo.environment
-        for name in ["user", "system", "unknown", "unknownPer", "short", "switch", "capital", "ambiguous", "tail"] {
-            if let v = env["MX_" + name.uppercased()].flatMap(Double.init) { seg.setCost(name, v) }
-        }
-        seg.usesSystemWords = env["MX_NOSYS"] == nil
+        seg.usesPresets = env["MX_NOSYS"] == nil
         let keepCase = env["MX_LOWER"] == nil
         for path in train {
             for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {

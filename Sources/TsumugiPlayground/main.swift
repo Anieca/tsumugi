@@ -210,8 +210,6 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.argum
             AssistPanel.snapshot(.candidates(cands, selected: 1), dark: dark, to: dir.appendingPathComponent("candidates\(suffix).png"))
             AssistPanel.snapshot(.ghost(Ghost(text: "ありがとうございます", reading: "ありがとうございます", source: .neural), typed: "ありがとうご"),
                                  dark: dark, to: dir.appendingPathComponent("ghost-neural\(suffix).png"))
-            AssistPanel.snapshot(.ghost(Ghost(text: "お世話になっております", reading: "おせわになっております", source: .history), typed: "お世話"),
-                                 dark: dark, to: dir.appendingPathComponent("ghost-history\(suffix).png"))
         }
     }
     exit(0)

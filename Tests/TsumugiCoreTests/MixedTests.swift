@@ -15,7 +15,7 @@ final class MixedTests: XCTestCase {
         lexicon = LatinLexicon(fileURL: nil)
         for w in ["Tab", "Notion", "hook", "main"] { lexicon.learn(w, weight: 2) }
         segmenter = MixedSegmenter(converter: converter, lexicon: lexicon)
-        segmenter.usesSystemWords = false
+        segmenter.usesPresets = false
         session = Session(converter: converter, userModel: user)
         session.mixed = segmenter
         commits = []
@@ -25,6 +25,24 @@ final class MixedTests: XCTestCase {
     private func type(_ s: String) { for c in s { session.handle(.char(c)) } }
     private func pieces(_ raw: String) -> [String]? {
         segmenter.plan(raw: raw, final: true)?.pieces.map { $0.isEnglish ? "[" + $0.text + "]" : $0.text }
+    }
+
+    func testSingleLetterAfterNumberKeepsFollowingKanaSeparate() {
+        session.autoSpacing = true
+        type("2Qnanitukuruka")
+        XCTAssertEqual(session.view.markedText, "2Q 何作るか")
+        session.handle(.enter)
+        XCTAssertNil(lexicon.lookup("qna"))
+        lexicon.learn("Qna", weight: 2)
+        XCTAssertEqual(pieces("2Qnanitukuruka"), ["2", "[Q]", "なにつくるか"])
+        type("4qnanigadekiruka")
+        XCTAssertEqual(session.view.markedText, " 4q 何ができるか")
+        session.handle(.enter)
+        XCTAssertEqual(commits, ["2Q 何作るか", " 4q 何ができるか"])
+        XCTAssertEqual(pieces("5gdesu"), ["5", "[g]", "です"])
+        for raw in ["3ken", "3nin", "3qa", "3kagetu", "3ttume"] {
+            XCTAssertNil(pieces(raw), raw)
+        }
     }
 
     func testTrailingLaughKeepsJapaneseAndCanResumeRomaji() {
@@ -101,8 +119,27 @@ final class MixedTests: XCTestCase {
         XCTAssertNil(pieces("kyouhaiitenkidesune"))
         XCTAssertNil(pieces("soremadenikaku"))
         XCTAssertEqual(pieces("NYryokou"), ["[NY]", "りょこう"])
-        XCTAssertEqual(pieces("uvxdeonegai"), ["[uvx]", "でおねがい"])
+        XCTAssertNil(pieces("uvxdeonegai"))
         XCTAssertEqual(pieces("ko-dowomainniireru"), ["こーどを", "[main]", "にいれる"])
+    }
+
+    func testLowercaseNeedsAnExplicitSignalAndDoesNotReinforceItself() {
+        let before = lexicon.count
+        for _ in 0..<3 {
+            for raw in ["dsk", "uvx", "uvxdeonegai", "dska"] {
+                XCTAssertNil(pieces(raw))
+                type(raw)
+                session.handle(.enter)
+            }
+        }
+        XCTAssertEqual(lexicon.count, before)
+        type("uvx")
+        session.handle(.latin)
+        session.handle(.enter)
+        XCTAssertEqual(pieces("uvxdeonegai"), ["[uvx]", "でおねがい"])
+        type("uvxdeonegai")
+        session.handle(.enter)
+        XCTAssertEqual(lexicon.lookup("uvx")?.count, 2)
     }
 
     func testPendingWhileTyping() {
@@ -120,11 +157,38 @@ final class MixedTests: XCTestCase {
         XCTAssertNil(lexicon.lookup("redis"))
     }
 
-    func testWordThatIsAlsoCommonKanaWordPrefersKana() {
-        lexicon.learn("memo", weight: 2)
+    func testJapaneseBeatsPresetsUntilExplicitlyTaught() {
+        segmenter.usesPresets = true
+        let converter = Converter(dictionary: SessionTests.dictionary!, userModel: user)
+        let fresh = MixedSegmenter(converter: converter, lexicon: LatinLexicon(fileURL: nil))
+        for raw in ["attimein", "time", "mine", "memowotoru", "mainnomode"] {
+            XCTAssertNil(fresh.plan(raw: raw, final: true), raw)
+        }
+        lexicon.learn("node", weight: 2)
+        XCTAssertNil(pieces("korehasounanodearu"))
         XCTAssertNil(pieces("memowotoru"))
-        segmenter.setCost("ambiguous", 0)
+        type("memo")
+        session.handle(.latin)
+        session.handle(.enter)
         XCTAssertEqual(pieces("memowotoru")?.first, "[memo]")
+    }
+
+    func testPresetDoesNotLearnOrStealPendingKana() {
+        segmenter.usesPresets = true
+        let before = lexicon.count
+        for word in ["docker", "const", "async", "github"] {
+            XCTAssertEqual(pieces(word + "desu"), ["[" + word + "]", "です"])
+            type(word + "desu")
+            session.handle(.enter)
+        }
+        XCTAssertEqual(lexicon.count, before)
+        type("let")
+        XCTAssertFalse(session.view.markedText.contains("let"))
+        session.handle(.backspace)
+        type("ki")
+        XCTAssertNil(segmenter.plan(raw: "leki"))
+        lexicon.reject("docker")
+        XCTAssertNil(pieces("dockerdesu"))
     }
 
     func testAdjacentLatinSpansMergeIntoOneWord() {
@@ -234,6 +298,37 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(session.view.markedText, chosen + "Tabこ")
         session.commitAll()
         XCTAssertEqual(commits, [chosen + "Tabこ"])
+    }
+
+    func testEditingNeverCommitsEarlyOrTwice() {
+        var rng = SystemRandomNumberGenerator.Seeded(seed: 13)
+        let edits: [Key] = [.backspace, .escape, .space, .left, .right, .down, .up,
+                            .shiftLeft, .shiftRight, .latin, .hiragana, .katakana, .char("a"), .char("n")]
+        for raw in ["konn", "kya", "Tabdesu", "mainnomode", "3/8", "sorew", "iPad9"] {
+            for _ in 0..<12 {
+                commits = []
+                type(raw)
+                var trace = raw
+                for _ in 0..<12 {
+                    let key = edits.randomElement(using: &rng)!
+                    trace += " " + String(describing: key)
+                    session.handle(key)
+                    let v = session.view
+                    if let focus = v.focus {
+                        XCTAssertTrue(v.segments.indices.contains(focus), trace)
+                        XCTAssertTrue(v.candidates.indices.contains(v.candidateIndex), trace)
+                    }
+                    XCTAssertTrue(commits.isEmpty, trace)
+                }
+                let active = session.isComposing
+                session.commitAll()
+                let first = commits
+                XCTAssertEqual(first.count, active ? 1 : 0, trace)
+                session.commitAll()
+                XCTAssertEqual(commits, first, trace)
+                XCTAssertFalse(session.isComposing, trace)
+            }
+        }
     }
 
     func testBackspaceUndoesEnglish() {

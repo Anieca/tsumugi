@@ -1,0 +1,20 @@
+# 名前	操作
+削除してライブ変換を再開	konn <bs> i <enter>
+削除後に読みで確定	konn <bs> <enter>
+拗音の削除と打ち直し	kya <bs> <bs> kyou <enter>
+日付を打ち直す	4/7 <bs> 8 <enter>
+先頭の選択を保って修正	kisya <space> <down> konn <bs> i <commit-all>
+英字指定を取り消す	main <latin> <space> <esc> <bs> <enter>
+英字境界の往復	Tab <latin> denaosu <space> <s-right> <s-left> <enter>
+英数を挟む	kan <direct> ABC <kana> desu <enter>
+入力欄を離れる	sorew <commit-all> <commit-all>
+候補末尾への移動	kikou <space> <up> <down> <esc> <esc>
+後方候補の選択と再入力	kikou <space> <pick:帰港> <enter> kikou <space> <enter>
+英字の学習後に再入力	main <latin> <enter> maindesu <enter>
+待機中のキー	<bs> <enter> <tab> <esc> <left> <right>
+履歴から補完して確定	osewaninatteorimasu <enter> osewa <tab>
+履歴の補完だけを消す	osewaninatteorimasu <enter> osewa <esc> ni <esc>
+英単語と重なる日本語	attimein <enter>
+予約語からかなへ	let <bs> ki <enter>
+競合する語を教える	time <latin> <enter> timedesu <enter>
+学習した語と助詞が重なる	node <latin> <enter> korehasounanodearu <enter>

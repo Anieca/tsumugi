@@ -48,7 +48,7 @@ final class RomajiTests: XCTestCase {
     }
 
     func testNumericSeparatorsTrackBothNeighbors() {
-        for (mark, punctuation) in [("/", "・"), (".", "。"), (",", "、")] {
+        for (mark, punctuation) in [("/", "・"), (".", "。"), (",", "、"), ("-", "ー"), (":", "：")] {
             var c = type("6" + mark + "8")
             XCTAssertEqual(c.kana, c.raw)
             c.backspace()

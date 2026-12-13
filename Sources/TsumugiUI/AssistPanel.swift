@@ -52,9 +52,9 @@ struct GhostPill: View {
         let shared = ghost.text.commonPrefix(with: typed)
         let rest = String(ghost.text.dropFirst(shared.count))
         HStack(spacing: 7) {
-            Image(systemName: ghost.source == .history ? "clock.arrow.circlepath" : "sparkles")
+            Image(systemName: "sparkles")
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(ghost.source == .history ? Color.secondary : Color.accentColor)
+                .foregroundStyle(Color.accentColor)
             (Text(shared).foregroundColor(.secondary) + Text(rest).foregroundColor(.primary))
                 .font(.system(size: 14))
                 .lineLimit(1)

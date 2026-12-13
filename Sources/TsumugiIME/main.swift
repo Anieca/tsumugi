@@ -443,7 +443,7 @@ final class TsumugiInputController: IMKInputController {
     override func menu() -> NSMenu! {
         let engine = Engine.shared
         let stats = engine.userModel.stats
-        statsItem.title = "覚えた変換 \(stats.words) 件・言い回し \(stats.phrases) 件"
+        statsItem.title = "覚えた変換 \(stats.words) 件"
         predictItem.state = engine.predictionEnabled ? .on : .off
         proofreadItem.state = engine.proofreadEnabled ? .on : .off
         spacingItem.state = engine.autoSpacingEnabled ? .on : .off

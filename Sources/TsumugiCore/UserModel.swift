@@ -43,9 +43,7 @@ public final class UserModel {
     private var habitIndex: [String: [Int32]] = [:]
     private static let streamBreak: Character = "\n"
 
-    public static let maxPhraseReadingLength = 40
     public static let maxLearnedLength = 24
-    private static let maxPhrases = 4000
 
     /// - Parameter fileURL: nil ならメモリ上のみ (テスト用)。
     public init(fileURL: URL?) {
@@ -67,8 +65,6 @@ public final class UserModel {
     private func recency(_ last: Double, _ t: Double) -> Double {
         max(0.2, pow(0.5, max(0, t - last) / (60 * 86400)))
     }
-
-    private func score(_ r: PhraseRecord, _ t: Double) -> Double { r.count * recency(r.last, t) }
 
     /// - Parameter topCost: その読みの第 1 候補のコスト。選んだ語が必ず上に来るよう基準コストをここまで引き下げる。
     public func learnChoice(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, topCost: Int32) {
@@ -122,41 +118,6 @@ public final class UserModel {
     public var hasLearnedWords: Bool {
         lock.lock(); defer { lock.unlock() }
         return !snap.words.isEmpty
-    }
-
-    /// - Parameter previous: 直前に確定した文字列 (続けて入力された場合のみ)。
-    public func recordCommit(reading: String, surface: String, previous: String?) {
-        guard !isPaused, reading.count >= 2, reading.count <= Self.maxPhraseReadingLength,
-              reading != surface || reading.count >= 4 else { return }
-        lock.lock(); defer { lock.unlock() }
-        let t = now()
-        let key = reading + "\t" + surface
-        var r = snap.phrases[key] ?? PhraseRecord(reading: reading, surface: surface, count: 0, last: t)
-        r.count += 1
-        r.last = t
-        snap.phrases[key] = r
-        if let previous, !previous.isEmpty {
-            let pk = Self.contextKey(previous)
-            var m = snap.nexts[pk] ?? [:]
-            var n = m[key] ?? PhraseRecord(reading: reading, surface: surface, count: 0, last: t)
-            n.count += 1
-            n.last = t
-            m[key] = n
-            snap.nexts[pk] = m
-        }
-        if snap.phrases.count > Self.maxPhrases * 11 / 10 { prune(t) }
-        scheduleSave()
-    }
-
-    private static func contextKey(_ s: String) -> String { String(s.suffix(16)) }
-
-    private func prune(_ t: Double) {
-        let keep = snap.phrases.sorted { score($0.value, t) > score($1.value, t) }.prefix(Self.maxPhrases)
-        snap.phrases = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
-        snap.nexts = snap.nexts.compactMapValues { m in
-            let f = m.filter { snap.phrases[$0.key] != nil }
-            return f.isEmpty ? nil : f
-        }
     }
 
     /// - Parameter continues: 直前の確定に続けて打ったものか。
@@ -224,33 +185,6 @@ public final class UserModel {
             return Habit(next: next, weight: min(0.85, evidence * reach))
         }
         return nil
-    }
-
-    public func completePhrase(readingPrefix: String) -> PhraseRecord? {
-        let n = readingPrefix.count
-        guard n >= 1 else { return nil }
-        lock.lock(); defer { lock.unlock() }
-        let t = now()
-        var best: (PhraseRecord, Double)?
-        for r in snap.phrases.values where r.reading.count > n && r.reading.hasPrefix(readingPrefix) {
-            // 打った量が少ないうちは、何度も使った句だけを出す
-            let needed: Double = n >= 3 ? 1 : (n == 2 ? 2 : 4)
-            guard r.count >= needed else { continue }
-            let s = score(r, t)
-            if best == nil || s > best!.1 { best = (r, s) }
-        }
-        return best?.0
-    }
-
-    public func nextPhrase(after previous: String) -> PhraseRecord? {
-        guard !previous.isEmpty else { return nil }
-        lock.lock(); defer { lock.unlock() }
-        guard let m = snap.nexts[Self.contextKey(previous)] else { return nil }
-        let t = now()
-        let total = m.values.reduce(0) { $0 + $1.count }
-        guard let top = m.values.max(by: { score($0, t) < score($1, t) }) else { return nil }
-        // 2 回以上、かつ半分以上の割合で続いているときだけ提案する
-        return top.count >= 2 && top.count / total >= 0.5 ? top : nil
     }
 
     public struct Stats { public let words: Int; public let phrases: Int }

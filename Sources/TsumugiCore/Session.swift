@@ -9,7 +9,7 @@ public enum Key: Equatable {
 }
 
 public struct Ghost: Equatable {
-    public enum Source: Equatable { case history, neural }
+    public enum Source: Equatable { case neural }
     public var text: String
     public var reading: String
     public var source: Source
@@ -82,7 +82,7 @@ public final class Session {
 
     private var leftContext = ""
     private var leftReading = ""
-    private var lastCommit: (text: String, time: Double)?
+    private var lastCommit: Double?
 
     private let queue = DispatchQueue(label: "tsumugi.neural", qos: .userInitiated)
     private let generation = OSAllocatedUnfairLock(initialState: 0)
@@ -136,7 +136,9 @@ public final class Session {
     var latinCandidateSpans: [Int: Range<Int>] { latinOptions.mapValues(\.span) }
 
     func ownKeyRanges() -> [Range<Int>]? {
-        Self.keyRanges(Array(segments.dropFirst(heldInSelection)), raw: Array(composer.raw))
+        let raw = composer.raw
+        let plan = directInput ? nil : mixed?.plan(raw: raw, pins: pins, final: true)
+        return Self.keyRanges(Array(segments.dropFirst(heldInSelection)), raw: raw, plan: plan)
     }
 
     private var tail: String { tailProvider?() ?? String(leftContext.suffix(2)) }
@@ -303,8 +305,11 @@ public final class Session {
             let pinned = range.map(pins.contains) ?? false
             if let range { at = range.upperBound }
             let explicit = pinned || seg.reading.contains(where: \.isUppercase)
-            mixed.lexicon.learn(seg.surface, weight: explicit ? 2 : 1)
-            if !explicit { autoLatin.append(seg.surface.lowercased()) }
+            if explicit {
+                mixed.lexicon.learn(seg.surface, weight: 2)
+            } else if mixed.lexicon.lookup(seg.reading.lowercased()) != nil {
+                autoLatin.append(seg.surface.lowercased())
+            }
         }
     }
 
@@ -379,12 +384,7 @@ public final class Session {
         if ghostSuppressed || !predictionEnabled || directInput {
             ghost = nil
         } else if composer.pending.isEmpty {
-            if let phrase = userModel.completePhrase(readingPrefix: reading) {
-                ghost = Ghost(text: phrase.surface, reading: phrase.reading, source: .history)
-            } else if let g = ghost, g.reading.hasPrefix(reading), g.reading.count > reading.count {
-            } else {
-                ghost = nil
-            }
+            if let g = ghost, !g.reading.hasPrefix(reading) || g.reading.count <= reading.count { ghost = nil }
         } else if let g = ghost,
                   !g.reading.hasPrefix(reading) || !Romaji.isTyping(composer.pending, toward: String(g.reading.dropFirst(reading.count))) {
             ghost = nil
@@ -554,7 +554,7 @@ public final class Session {
     private func addLatinOptions() {
         guard let mixed, !directInput, focus >= heldInSelection, focus < segments.count else { return }
         let raw = Array(composer.raw)
-        guard let ranges = Self.keyRanges(Array(segments.dropFirst(heldInSelection)), raw: raw) else { return }
+        guard let ranges = ownKeyRanges() else { return }
         let k = focus - heldInSelection
         let r = ranges[k]
         func letters(_ x: Range<Int>) -> Bool { raw[x].allSatisfy { $0.isASCII && $0.isLetter } }
@@ -574,7 +574,7 @@ public final class Session {
             let newPins = pins.filter { !$0.overlaps(span) } + [span]
             guard let plan = mixed.plan(raw: rawText, pins: newPins, final: true) else { continue }
             let segs = segments(for: plan)
-            guard let newRanges = Self.keyRanges(segs, raw: raw) else { continue }
+            guard let newRanges = Self.keyRanges(segs, raw: rawText, plan: plan) else { continue }
             let cover = r.lowerBound..<max(r.upperBound, span.upperBound)
             let surface = zip(segs, newRanges).filter { $0.1.overlaps(cover) }.map(\.0.surface).joined()
             options.append((span, newPins, surface, mixed.cost(of: plan)))
@@ -592,49 +592,23 @@ public final class Session {
 
     static let candidatesPerPage = 9
 
-    static func keyRanges(_ segs: [Segment], raw: [Character]) -> [Range<Int>]? {
-        var out: [Range<Int>] = []
-        var at = 0
-        var rest = segs[...]
-        while let first = rest.first {
-            if isLatin(first) {
-                guard raw[at...].starts(with: first.reading) else { return nil }
-                let end = at + first.reading.count
-                out.append(at..<end)
-                at = end
-                rest.removeFirst()
-                continue
+    private static func keyRanges(_ segs: [Segment], raw: String, plan: MixedPlan?) -> [Range<Int>]? {
+        let units = plan?.pieces.flatMap { piece -> [Composer.Unit] in
+            if piece.role == .kana { return Composer(piece.raw, final: true).units }
+            return [Composer.Unit(kana: piece.raw, raw: piece.raw)]
+        } ?? Composer(raw, final: true).units
+        guard units.map(\.raw).joined() == raw, units.map(\.display).joined() == segs.map(\.reading).joined() else { return nil }
+        var rest = units[...]
+        var at = 0, remaining = 0
+        return segs.map { segment in
+            let start = at
+            remaining += segment.reading.count
+            while remaining > 0, let unit = rest.popFirst() {
+                remaining -= unit.display.count
+                at += unit.raw.count
             }
-            let kana = rest.prefix { !isLatin($0) }
-            rest = rest.dropFirst(kana.count)
-            let target = kana.map(\.reading).joined()
-            var composer = Composer()
-            var matched = false
-            for index in raw.indices.dropFirst(at) {
-                composer.input(raw[index])
-                let end = index + 1
-                guard rest.first.map({ raw[end...].starts(with: $0.reading) }) ?? (end == raw.count) else { continue }
-                var final = composer
-                final.flush()
-                guard final.kana == target else { continue }
-                var units = final.units[...]
-                var remaining = 0
-                for segment in kana {
-                    let start = at
-                    remaining += segment.reading.count
-                    while remaining > 0, let unit = units.popFirst() {
-                        remaining -= unit.display.count
-                        at += unit.raw.count
-                    }
-                    out.append(start..<at)
-                }
-                matched = true
-                break
-            }
-            guard matched else { return nil }
+            return start..<at
         }
-        guard at == raw.count else { return nil }
-        return out
     }
 
     private func addWholeRaw() {
@@ -682,7 +656,7 @@ public final class Session {
             let segs = segments(for: plan)
             segments = Array(segments[..<heldInSelection]) + segs
             explicit = explicit.filter { $0 < heldInSelection }
-            let ranges = Self.keyRanges(segs, raw: Array(composer.raw)) ?? []
+            let ranges = Self.keyRanges(segs, raw: composer.raw, plan: plan) ?? []
             focus = heldInSelection + (ranges.firstIndex { $0.contains(option.span.lowerBound) } ?? 0)
             return
         }
@@ -867,23 +841,16 @@ public final class Session {
         guard !text.isEmpty else { return }
         onCommit?(shown)
         let now = userModel.now()
-        let previous = lastCommit.flatMap { now - $0.time < 30 ? $0.text : nil }
         if let reading {
-            userModel.recordCommit(reading: reading, surface: text, previous: previous)
-            userModel.recordReading(reading, continues: previous != nil)
+            userModel.recordReading(reading, continues: lastCommit.map { now - $0 < 30 } ?? false)
             leftReading = String((leftReading + reading).suffix(UserModel.maxHabitOrder))
         } else {
             leftReading = ""
         }
-        lastCommit = (text, now)
+        lastCommit = now
         syncContext(appending: shown)
 
-        guard predictionEnabled else { return }
-        if let next = userModel.nextPhrase(after: text) {
-            ghost = Ghost(text: next.surface, reading: next.reading, source: .history)
-            return
-        }
-        guard let neural else { return }
+        guard predictionEnabled, let neural else { return }
         let work = prediction(neural, prefix: "", context: leftContext, gen: gen)
         if runsNeuralInline {
             ghost = work()

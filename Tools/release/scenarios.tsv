@@ -34,3 +34,15 @@ nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=m
 小文字と略語からなる製品名	-	iOS18desu <enter>	commit=iOS18 です
 英単語と略語からなる製品名	TSUMUGI_WORDS=mac	konomacOS15desu <enter>	commit=この macOS15 です
 日本語の母音を英字に含めない	-	konoAPI2desu <enter>	commit=この API2 です
+数字の範囲	-	16-17 <enter>	commit=16-17
+時刻	-	16:00 <enter>	commit=16:00
+英字と時刻の範囲	-	Slackde16:00-17:30 <enter>	commit=Slack で 16:00-17:30
+数字と英字の後の日本語	-	4qnanigadekiruka <enter>	commit=4q 何ができるか
+略語と助詞	-	AIde <enter>	commit=AI で
+固有名詞と略語	-	SlackdeAIwo <enter>	commit=Slack で AI を
+英単語の末尾	-	Unicode <enter>	commit=Unicode
+数字に続く大文字の略号	-	2Qnanitukuruka <enter>	commit=2Q 何作るか
+予約語と助詞	-	constwotukau <enter>	commit=const を使う
+開発ツール	-	dockerdeugoku <enter>	commit=docker で動く
+学習済みの競合語	TSUMUGI_WORDS=time	timedesu <enter>	commit=time です
+英字を含む日本語	-	attimein <enter>	commit=あっちメイン

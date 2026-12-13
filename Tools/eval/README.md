@@ -4,7 +4,18 @@
 初回に `make longform-data` を実行し、修正前に `make quality-baseline`、修正後に `make quality-check` を同じ Mac で実行する。
 比較元は `baseline.json`、結果と判定理由は `check.json` に残る。公開のためのコミットは比較後に行う。
 
+品質比較の省打鍵テストは LLM を使わない。履歴からの直接補完の廃止後は、LLM による省打鍵を CLI の `eval` で別途確認する。
+
+## 打鍵ごとの比較
+
+`make replay` は v0.13.0 と作業ツリーの TsumugiCore に同じ辞書と打鍵を渡す。基準タグの取得が必要。
+`Tools/release/scenarios.tsv` と `Tools/eval/replay.tsv` の各行を空の学習状態から開始し、行内の学習だけを引き継ぐ。
+表記指定の選択は基準版で Space の列に展開する。LLM と実際の入力先は使わない。
+差分があれば終了コード 1 で最初の相違点を各ケースについて表示する。詳細は `build/replay/*.json` で確認し、意図した変更かを判断する。
+
 ## 長文を入力すると何回修正が必要か
+
+`make longform` のあとに `python3 -B Tools/eval/retype.py` を実行すると、同じセッションで MDN を二度入力する。初回に候補を選んで確定できた場合の学習を引き継ぐ。自動操作で解決できなかった区間に正解は教えない。
 
 初回は `make longform-data` で公開文書を取得し、uv と Janome 0.5.0 で読みを作る。本文、読み、変換結果は `build/longform/` にだけ保存する。文書ごとに整形後の SHA-256 を検査する。原文が更新された場合は差分を確認してからハッシュと比較元を更新する。
 

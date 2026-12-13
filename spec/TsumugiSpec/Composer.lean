@@ -90,7 +90,7 @@ def latinChar (ch : Char) : Bool := ch.isAlpha || ch.isDigit || [' ', '\'', '.',
 
 /-- 数字に挟まれた記号は半角で表示し、右の数字を消したら元の表記に戻す。 -/
 def isNumericSeparator (last prev : Seg) : Bool :=
-  (last.raw = ['.'] || last.raw = [','] || last.raw = ['/']) && last.kana != last.raw
+  (['.', ',', '/', '-', ':'].any fun ch => last.raw == [ch]) && last.kana != last.raw
     && (match prev.kana with | [d] => d.isDigit | _ => false)
 
 def fixNumericSeparator (us : List Seg) : List Seg :=

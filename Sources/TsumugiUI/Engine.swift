@@ -33,7 +33,6 @@ public final class Engine {
         }
         segmenter = converter.map { MixedSegmenter(converter: $0, lexicon: latinLexicon) }
         // 単語表は最初に使うときに読み込まれる。打鍵を待たせないよう、先に読んでおく
-        DispatchQueue.global(qos: .utility).async { _ = LatinLexicon.systemWords }
         userModel.isPaused = defaults.bool(forKey: "learningPaused")
         // モデルの読み込みは裏で行い、終わるまでは辞書だけで変換する
         if let modelURL = Self.locate(resource: "zenz", ext: "gguf", env: env["TSUMUGI_MODEL"], dev: "vendor/models/zenz-v3.2-small-Q5_K_M.gguf") {

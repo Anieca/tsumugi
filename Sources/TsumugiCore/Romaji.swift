@@ -104,7 +104,7 @@ public struct Composer: Equatable {
         }
         if Spacing.isDigit(c), pending.isEmpty, units.count >= 2, units[units.count - 2].isDigit {
             let index = units.count - 1
-            units[index].numeric = [".", ",", "/"].contains(units[index].raw)
+            units[index].numeric = [".", ",", "/", "-", ":"].contains(units[index].raw)
         }
         pending.append(c)
         resolve()

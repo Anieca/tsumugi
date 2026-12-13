@@ -1,4 +1,4 @@
-.PHONY: longform-data longform quality quality-baseline quality-check all data llama typo-model dict build test spec release-check ci app install uninstall playground clean
+.PHONY: replay longform-data longform quality quality-baseline quality-check all data llama typo-model dict build test spec release-check ci app install uninstall playground clean
 
 all: app
 
@@ -57,3 +57,6 @@ playground: build ## 登録なしで試せるウインドウを開く
 
 clean:
 	rm -rf .build build
+
+replay: dict
+	python3 -B Tools/eval/replay.py

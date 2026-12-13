@@ -14,27 +14,24 @@ final class LatinFallbackTests: XCTestCase {
         let dict = try XCTUnwrap(SessionTests.dictionary, "build/system.dict がありません")
         user = UserModel(fileURL: nil)
         converter = Converter(dictionary: dict, userModel: user)
-        (session, lexicon, segmenter) = makeSession(systemWords: true)
+        (session, lexicon, segmenter) = makeSession(presets: true)
         commits = []
     }
 
-    func testStandaloneSystemWordUntilRejected() throws {
+    func testAmbiguousPresetNeedsExplicitSelection() {
         let word = "time"
-        try XCTSkipUnless(LatinLexicon.systemWords.contains(word))
-        type(word)
-        session.handle(.enter)
-        XCTAssertEqual(commits.last, word)
-        for _ in word { session.handle(.backspace) }
+        XCTAssertTrue(LatinLexicon.presets.contains(word))
+        XCTAssertTrue(segmenter.isWordLike(word))
         XCTAssertNil(segmenter.plan(raw: word, final: true))
         XCTAssertEqual(segmenter.plan(raw: word, pins: [0..<4], final: true)?.pieces.first?.text, word)
         lexicon.learn(word, weight: 4)
         XCTAssertEqual(segmenter.plan(raw: word, final: true)?.pieces.first?.text, word)
     }
 
-    private func makeSession(systemWords: Bool) -> (Session, LatinLexicon, MixedSegmenter) {
+    private func makeSession(presets: Bool) -> (Session, LatinLexicon, MixedSegmenter) {
         let lexicon = LatinLexicon(fileURL: nil)
         let segmenter = MixedSegmenter(converter: converter, lexicon: lexicon)
-        segmenter.usesSystemWords = systemWords
+        segmenter.usesPresets = presets
         let s = Session(converter: converter, userModel: user)
         s.predictionEnabled = false
         s.mixed = segmenter
@@ -67,7 +64,7 @@ final class LatinFallbackTests: XCTestCase {
         let retyped: [(before: String, after: String)] = [("mainx", "desu"), ("kya", "a"), ("ds", "e")]
         let cases: [[Key]] = typed.map(Self.chars) + retyped.map { Self.chars($0.before) + [Key.backspace] + Self.chars($0.after) }
         for ops in cases {
-            (session, _, _) = makeSession(systemWords: true)
+            (session, _, _) = makeSession(presets: true)
             for k in ops { session.handle(k) }
             session.handle(.space)
             let label = session.rawKeys
@@ -97,10 +94,10 @@ final class LatinFallbackTests: XCTestCase {
         for _ in 0..<150 {
             inputs.append(String((0..<Int.random(in: 3...16, using: &rng)).map { _ in letters.randomElement(using: &rng)! }))
         }
-        for systemWords in [true, false] {
+        for presets in [true, false] {
             var checked = 0
             for raw in inputs {
-                (session, _, _) = makeSession(systemWords: systemWords)
+                (session, _, _) = makeSession(presets: presets)
                 type(raw)
                 session.handle(.space)
                 guard session.view.candidates.count > 0, let ranges = session.ownKeyRanges() else {
@@ -111,7 +108,7 @@ final class LatinFallbackTests: XCTestCase {
                     for _ in 0..<60 where session.view.focus != session.ownSegmentStart + i { session.handle(.right) }
                     let want = keys(session, r)
                     if !session.view.candidates.contains(where: { $0.trimmingCharacters(in: .whitespaces).contains(want) }) {
-                        XCTFail("\(raw) (単語表 \(systemWords)): \(i) 番目の文節に \(want) がない: \(session.view.candidates)")
+                        XCTFail("\(raw) (単語表 \(presets)): \(i) 番目の文節に \(want) がない: \(session.view.candidates)")
                     }
                     checked += 1
                 }
@@ -193,6 +190,16 @@ final class LatinFallbackTests: XCTestCase {
         XCTAssertNotEqual(session.view.segments.first, "main")
     }
 
+    func testPresetAcrossKanaBoundaryCanBeTaught() {
+        type("footosimasu")
+        session.handle(.space)
+        choose("foo")
+        session.handle(.enter)
+        XCTAssertEqual(commits.last, "fooとします")
+        type("footosimasu")
+        XCTAssertEqual(session.view.segments.first, "foo")
+    }
+
     func testChoosingLearnsAndKanaRejects() {
         type("maindesu")
         session.handle(.space)
@@ -215,7 +222,7 @@ final class LatinFallbackTests: XCTestCase {
         XCTAssertGreaterThan(session.view.candidates.count, 9)
         XCTAssertEqual(session.view.candidates[8], "main")
 
-        (session, _, _) = makeSession(systemWords: true)
+        (session, _, _) = makeSession(presets: true)
         type("konomainwo")
         session.handle(.space)
         session.handle(.right)
@@ -236,7 +243,7 @@ final class LatinFallbackTests: XCTestCase {
         var inputs = Self.corpusKeys()
         inputs += ["kyouhaiitenkidesune", "sakewonomu", "takewokiru", "kanadeutu"]
         for raw in inputs {
-            (session, _, _) = makeSession(systemWords: true)
+            (session, _, _) = makeSession(presets: true)
             let plain = Session(converter: converter, userModel: user)
             plain.predictionEnabled = false
             type(raw)
@@ -273,7 +280,7 @@ final class LatinFallbackTests: XCTestCase {
         XCTAssertEqual(session.view.focus, 0)
         XCTAssertFalse(session.view.candidates.contains { $0.contains(where: { $0.isASCII && $0.isLetter }) }, "\(session.view.candidates)")
 
-        let (s, _, _) = makeSession(systemWords: true)
+        let (s, _, _) = makeSession(presets: true)
         s.setDirectInput(true)
         type("main", into: s)
         XCTAssertEqual(s.view.candidates, [])
@@ -295,7 +302,7 @@ final class LatinFallbackTests: XCTestCase {
             let lo = try XCTUnwrap(raw.range(of: word)).lowerBound.utf16Offset(in: raw)
             let r = lo..<(lo + word.count)
 
-            let (a, lexA, _) = makeSession(systemWords: true)
+            let (a, lexA, _) = makeSession(presets: true)
             type(raw, into: a)
             a.handle(.space)
             var found = false
@@ -309,7 +316,7 @@ final class LatinFallbackTests: XCTestCase {
             }
             XCTAssertTrue(found, "\(raw): \(r) を指定する候補がない")
 
-            let (b, lexB, _) = makeSession(systemWords: true)
+            let (b, lexB, _) = makeSession(presets: true)
             type(String(raw.prefix(r.upperBound)), into: b)
             for _ in 0..<12 where b.pinnedRanges.last != r { b.handle(.latin) }
             XCTAssertEqual(b.pinnedRanges.last, r, "\(raw): 英数キーで \(r) にならない")

@@ -71,7 +71,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.view.markedText, "3 件確認しました")
         session.handle(.enter)
         XCTAssertEqual(commits, ["3 件確認しました"])
-        XCTAssertEqual(user.completePhrase(readingPrefix: "3けんか")?.surface, "3件確認しました")
+        XCTAssertEqual(session.lastCommittedReading, "3けんかくにんしました")
     }
 
     func testUnspacedFormIsSecondCandidate() {
@@ -283,18 +283,29 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.view.isComposing)
     }
 
-    func testHistoryCompletionWithTab() {
-        type("osewaninatteorimasu")
-        session.handle(.enter)
-        XCTAssertEqual(commits, ["お世話になっております"])
-        type("ose")
-        XCTAssertNil(session.view.ghost) // 2 文字では 1 回使っただけの句は出さない
-        type("wa")
-        XCTAssertEqual(session.view.ghost?.text, "お世話になっております")
-        XCTAssertEqual(session.view.ghost?.source, .history)
+    func testRepeatedPhrasesDoNotProduceGhosts() {
+        for _ in 0..<4 {
+            type("osewaninatteorimasu")
+            session.handle(.enter)
+            XCTAssertNil(session.view.ghost)
+            type("tanakadesu")
+            session.handle(.enter)
+        }
+        type("osewa")
+        XCTAssertNil(session.view.ghost)
+        XCTAssertEqual(user.stats.phrases, 0)
+    }
+
+    func testNeuralCompletionWithTabAndEscape() {
+        let llm = FakeNeural()
+        llm.prediction = "おせわになっております"
+        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
+        session.runsNeuralInline = true
+        session.onCommit = { [unowned self] in self.commits.append($0) }
+        type("osewa")
+        XCTAssertNotNil(session.view.ghost)
         session.handle(.tab)
-        XCTAssertEqual(commits.count, 2)
-        XCTAssertEqual(commits.last, "お世話になっております")
+        XCTAssertEqual(commits, ["お世話になっております"])
         type("osewa")
         XCTAssertNotNil(session.view.ghost)
         session.handle(.escape)
@@ -303,29 +314,7 @@ final class SessionTests: XCTestCase {
         type("ni")
         XCTAssertNil(session.view.ghost)
         session.handle(.escape)
-        XCTAssertFalse(session.view.isComposing)
-    }
-
-    func testNextPhrasePrediction() {
-        for _ in 0..<2 {
-            type("otukaresamadesu")
-            session.handle(.enter)
-            clock += 3
-            type("tanakadesu")
-            session.handle(.enter)
-            clock += 100
-        }
-        type("otukaresamadesu")
-        session.handle(.enter)
-        let g = session.view.ghost
-        XCTAssertEqual(g?.text, commits[1])
-        XCTAssertTrue(session.handle(.tab))
-        XCTAssertEqual(commits.last, commits[1])
-        user.isPaused = true
-        let before = user.stats.phrases
-        type("himitunohanasi")
-        session.handle(.enter)
-        XCTAssertEqual(user.stats.phrases, before)
+        XCTAssertFalse(session.isComposing)
     }
 
     /// 1 文字の語を選んだことがあっても、その字ではじまる別の語を割らない (えいじ → 絵|維持 にしない)。
@@ -338,19 +327,56 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(converter.convert("え").first?.segments.map(\.surface), ["絵"])
     }
 
+    func testChoosingCandidateTeachesNextSession() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let dict = try XCTUnwrap(Self.dictionary)
+        func reopen() {
+            user = UserModel(fileURL: url)
+            let sessionConverter = Converter(dictionary: dict, userModel: user)
+            session = Session(converter: sessionConverter, userModel: user)
+            session.mixed = MixedSegmenter(converter: sessionConverter, lexicon: LatinLexicon(fileURL: nil))
+        }
+        reopen()
+        type("kikou")
+        session.handle(.space)
+        let index = try XCTUnwrap(session.view.candidates.firstIndex(of: "帰港"))
+        for _ in 0..<index { session.handle(.down) }
+        XCTAssertEqual(session.view.markedText, "帰港")
+        session.handle(.enter)
+        user.saveNow()
+        reopen()
+        type("kikou")
+        XCTAssertEqual(session.view.markedText, "帰港")
+    }
+
+    func testLegacyPhrasesArePreservedButNotSuggested() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = #"{"version":1,"words":{},"phrases":{"あした":{"reading":"あしたは","surface":"明日は","count":10,"last":1000000}},"nexts":{}}"#
+        try Data(old.utf8).write(to: url)
+        user = UserModel(fileURL: url)
+        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user)
+        type("asita")
+        XCTAssertNil(session.view.ghost)
+        session.handle(.enter)
+        user.saveNow()
+        XCTAssertEqual(UserModel(fileURL: url).stats.phrases, 1)
+    }
+
     func testUserModelPersistence() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tsumugi-test-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
         let a = UserModel(fileURL: url)
-        a.recordCommit(reading: "よろしくおねがいします", surface: "よろしくお願いします", previous: nil)
+        a.recordReading("よろしくおねがいします", continues: false)
         a.learnChoice(reading: "こうせい", surface: "校正", lid: 1851, rid: 1851, cost: 5000, topCost: 3000)
         a.saveNow()
         let b = UserModel(fileURL: url)
-        XCTAssertEqual(b.completePhrase(readingPrefix: "よろし")?.surface, "よろしくお願いします")
+        XCTAssertNotNil(b.habit(after: "よろしくおねがいし"))
         XCTAssertEqual(b.learnedWords(reading: "こうせい").first?.word.surface, "校正")
         XCTAssertLessThan(b.learnedWords(reading: "こうせい")[0].cost, 3000)
         b.forgetAll()
-        XCTAssertNil(UserModel(fileURL: url).completePhrase(readingPrefix: "よろし"))
+        XCTAssertNil(UserModel(fileURL: url).habit(after: "よろしくおねがいし"))
     }
 
     func testAppContextIsNeverSaved() throws {
@@ -375,6 +401,33 @@ final class SessionTests: XCTestCase {
         session.handle(.space)
         XCTAssertEqual(session.view.candidates.first?.first, "␣")
         XCTAssertEqual(session.view.markedText.first, " ")
+    }
+
+    func testLateConversionCannotOverwriteNewInput() {
+        let started = expectation(description: "最初の変換を開始")
+        let updated = expectation(description: "最新の変換だけを反映")
+        let gate = DispatchSemaphore(value: 0)
+        let llm = FakeNeural()
+        llm.conversion = { reading in
+            if reading == "こうえん" {
+                started.fulfill()
+                guard gate.wait(timeout: .now() + 5) == .success else { return nil }
+                return "講演"
+            }
+            return reading == "こうえんを" ? "講演を" : nil
+        }
+        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
+        session.neuralDeadline = 0
+        session.predictionEnabled = false
+        session.onAsyncUpdate = { [weak session] in
+            XCTAssertEqual(session?.view.markedText, "講演を")
+            updated.fulfill()
+        }
+        type("kouenn")
+        wait(for: [started], timeout: 3)
+        type("wo")
+        gate.signal()
+        wait(for: [updated], timeout: 3)
     }
 
     func testLateConversionUpdatesComposition() {
