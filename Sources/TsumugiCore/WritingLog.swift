@@ -1,17 +1,5 @@
 import Foundation
 
-/// 打った文章の記録。文体の直しを作るための材料で、ふだんは無効 (入力メニューで有効にする)。
-/// この Mac の中のファイルに足していくだけで、どこにも送らない。
-///
-/// 入力メソッドから見えるのは「自分が入れた文字」と「カーソルの手前の文章」だけなので、
-/// 書き直しの経過は、出来事の並びとして残す:
-/// - commit: 確定して入れた文字列
-/// - direct: 英字モードなどで、そのままアプリへ渡した文字 (続けて打ったぶんを 1 件にまとめる)
-/// - delete: 確定済みの文章に対して押した削除キーの回数 (続けて押したぶんを 1 件にまとめる)
-/// - fix: Tab で反映した直し (直す前と後)
-/// - snapshot: 改行を押す直前・入力先を離れるときの、カーソルの手前の文章 (書き直したあとの姿)
-///
-/// 1 行 1 件の JSON (`{"t": 時刻, "app": アプリ, "k": 種類, "s": 文字列, ...}`) を、月ごとのファイルに足す。
 public final class WritingLog {
     public enum Kind: String { case commit, direct, delete, fix, snapshot }
 
@@ -31,7 +19,6 @@ public final class WritingLog {
     private let directory: URL?
     private let now: () -> Date
     private let lock = NSLock()
-    /// まとめている途中の direct / delete。
     private var pending: (kind: Kind, app: String, text: String, count: Int, at: Date)?
     /// 前の snapshot のあとに何か入れたか・消したか (アプリごと)。変わっていなければ snapshot を残さない。
     private var dirty: Set<String> = []
@@ -50,28 +37,22 @@ public final class WritingLog {
         UserModel.defaultURL().deletingLastPathComponent().appendingPathComponent("writing", isDirectory: true)
     }
 
-    /// 確定して入れた文字列。
     public func commit(_ text: String, app: String?) { record(.commit, app: app, text: text) }
 
-    /// そのままアプリへ渡した文字。
     public func direct(_ text: String, app: String?) { record(.direct, app: app, text: text) }
 
-    /// 確定済みの文章に対する削除キー 1 回。
     public func delete(app: String?) { record(.delete, app: app, count: 1) }
 
-    /// 反映した直し。
     public func fix(from: String, to: String, app: String?) { record(.fix, app: app, text: from, to: to) }
 
     /// カーソルの手前の文章。前の snapshot から何も打っていなければ残さない。
     public func snapshot(_ text: String, app: String?) { record(.snapshot, app: app, text: text) }
 
-    /// まとめている途中のぶんを書き出す。
     public func flush() {
         lock.lock(); defer { lock.unlock() }
         flushPending()
     }
 
-    /// 記録をすべて消す。
     public func eraseAll() {
         lock.lock(); defer { lock.unlock() }
         pending = nil
@@ -80,7 +61,6 @@ public final class WritingLog {
         if let directory { try? FileManager.default.removeItem(at: directory) }
     }
 
-    /// 記録の件数と大きさ (メニューの表示用)。
     public var size: Int {
         guard let directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
         return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
@@ -134,6 +114,7 @@ public final class WritingLog {
         event["t"] = Self.stamp.string(from: at)
         event["app"] = app
         event["k"] = kind.rawValue
+        event["version"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         guard var data = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys, .withoutEscapingSlashes]) else { return }
         data.append(0x0A)
         let fm = FileManager.default
@@ -145,7 +126,6 @@ public final class WritingLog {
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile(); h.write(data); try? h.close()
         } else {
-            // 本人だけが読み書きできるファイルとして作る
             fm.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
         }
     }

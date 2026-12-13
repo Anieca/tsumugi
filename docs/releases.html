@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>リリースノート — Tsumugi</title>
-<meta name="description" content="Tsumugi の版ごとの変更点。">
+<meta name="description" content="Tsumugi の新機能、操作の変更、不具合の修正をバージョンごとに紹介します。">
 <link rel="icon" href="images/icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
@@ -27,270 +27,208 @@
 <section>
   <div class="wrap">
     <h2>リリースノート</h2>
-    <p class="sub">版は Semantic Versioning に従います。1.0 までは、操作感や学習データの形式が変わることがあります。<br>
-    更新はインストールと同じコマンドをもう一度実行するだけです。版を選ぶなら <code>TSUMUGI_REF=v0.9.8</code> のように付けます。</p>
+    <p class="sub"><a href="./#install">インストール時のコマンド</a>をもう一度実行すると、最新版に更新できます。<br>
+    特定のバージョンを使う場合は、コマンド末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.9.8 sh</code> のように書き換えてください。</p>
+    <p>バージョン 1.0 までは、操作方法や学習データの形式が変わることがあります。</p>
 
     <article class="release" id="v0.9.8">
-      <div class="ver"><strong>0.9.8<span class="latest">最新</span></strong><time datetime="2026-12-13">2026 年 12 月 13 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.8">v0.9.8</a></div>
-      <div>
-        <h3>コードの整理</h3>
-        <p>使い方は変わりません。入力メソッド本体のコードの説明書きを、アプリごとのくせを記したものだけに絞りました。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>入力メソッド本体のコメントを 74 個から 16 個に減らしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.8"><strong>0.9.8<span class="latest">最新</span></strong></a><time datetime="2026-12-13">2026年12月13日</time></div>
+      <p class="internal">入力メソッドのコードに残す説明を、アプリごとの制約を中心に整理しました。</p>
     </article>
     <article class="release" id="v0.9.7">
-      <div class="ver"><strong>0.9.7</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.7">v0.9.7</a></div>
-      <div>
-        <h3>版は GitHub 上で出す</h3>
-        <p>使い方は変わりません。版のタグとリリースを、GitHub 上の自動検査が通ったあとに GitHub Actions が作るようにしました。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>開発者の Mac がなくても、検査の通った版を出せるようにしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.7"><strong>0.9.7</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">GitHub Actions でリリースの公開を自動化しました。</p>
     </article>
     <article class="release" id="v0.9.6">
-      <div class="ver"><strong>0.9.6</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.6">v0.9.6</a></div>
-      <div>
-        <h3>検査が通った版だけを出す</h3>
-        <p>使い方は変わりません。0.9.0 から GitHub 上の自動検査が落ちたまま版を出していたのを直し、検査が通るまで版を出さないようにしました。</p>
-        <ul>
-          <li><span class="kind fix">修正</span>古めの Xcode でテストのビルドが通らなかったのを直しました。</li>
-          <li><span class="kind chg">改善</span>自動検査を、古めの Xcode と新しい Xcode の 2 つの環境で回すようにしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.6"><strong>0.9.6</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">自動テストに失敗した場合は公開を中止するようにしました。</p>
     </article>
     <article class="release" id="v0.9.5">
-      <div class="ver"><strong>0.9.5</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.5">v0.9.5</a></div>
-      <div>
-        <h3>毎日の改善の 1 回目</h3>
-        <p>使い方は変わりません。入力ログの分析が、変換の誤りではない選び直し (全角と半角、ひらがなと漢字の書き分けなど) を数えないように直し、中身の整理を進めました。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>読み直しの機能の決まりを、テストで確かめるようにしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.5"><strong>0.9.5</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">開発用の入力ログ分析で、全角と半角などの表記の違いを誤変換の集計から除外しました。</p>
     </article>
     <article class="release" id="v0.9.4">
-      <div class="ver"><strong>0.9.4</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.4">v0.9.4</a></div>
-      <div>
-        <h3>毎日の改善の起動のしかたを変更</h3>
-        <p>使い方は変わりません。毎日の改善を始めるきっかけを、開発者の Mac の定期ジョブから、作業中の Claude への依頼に切り替えました。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>毎日の改善が、ログインの切れで止まらないようにしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.4"><strong>0.9.4</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">開発者の Mac で毎日実行する分析処理の起動方法を変更しました。</p>
     </article>
     <article class="release" id="v0.9.3">
-      <div class="ver"><strong>0.9.3</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.3">v0.9.3</a></div>
-      <div>
-        <h3>改善点はそのまま直す</h3>
-        <p>使い方は変わりません。入力ログの分析で見つけた改善点は、issue にせず、その日のうちに直して新しい版に入れるようにしました。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>毎日の自動実行が途中で失敗した日は、次の日にやり直すようにしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.3"><strong>0.9.3</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">開発者が入力ログから見つけた問題を、分析当日に修正する運用に変更しました。</p>
     </article>
     <article class="release" id="v0.9.2">
-      <div class="ver"><strong>0.9.2</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.2">v0.9.2</a></div>
-      <div>
-        <h3>毎日すこしずつ良くなる仕組み</h3>
-        <p>使い方は変わりません。開発者の Mac で毎日、入力ログから変換の改善点を見つけて直し、中身の整理とあわせて新しい版を出す仕組みを入れました。入力ログそのものは公開しません。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>入力ログの分析から見つけた改善点は、合成の例だけを載せた issue として公開し、順に直します。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.2"><strong>0.9.2</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">開発者自身の入力ログを毎日分析する仕組みを追加しました。</p>
     </article>
     <article class="release" id="v0.9.1">
-      <div class="ver"><strong>0.9.1</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.1">v0.9.1</a></div>
-      <div>
-        <h3>中身の整理</h3>
-        <p>使い方は変わりません。振る舞いの決まりを、コードのコメントや説明の文章からテストと検査に移しました。これから毎週、同じ整理を続けます。</p>
-        <ul>
-          <li><span class="kind chg">改善</span>コードのコメントを 818 個から 530 個に減らし、決まりのうちテストのなかった 9 個をテストにしました。</li>
-        </ul>
-      </div>
+      <div class="ver"><a href="https://github.com/Anieca/tsumugi/tree/v0.9.1"><strong>0.9.1</strong></a><time datetime="2026-12-12">2026年12月12日</time></div>
+      <p class="internal">コメントで説明していた 9 項目に自動テストを追加しました。</p>
     </article>
     <article class="release" id="v0.9.0">
-      <div class="ver"><strong>0.9.0</strong><time datetime="2026-12-12">2026 年 12 月 12 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.0">v0.9.0</a></div>
-      <div>
-        <h3>かなになった英単語も、候補から英字に戻せる</h3>
-        <p>日本語モードのまま打った英単語は、かなとしてもふつうの言葉になると、かなになることがあります (main → マイン)。これまでは英数キーを押さない限り英字に戻せませんでしたが、変換の候補の 9 番目に、いつも打ったとおりの英字が出るようにしました。選んで確定した語は、次から自動で英字になります。</p>
+      <div class="ver"><strong>0.9.0</strong><time datetime="2026-12-12">2026年12月12日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.9.0" aria-label="v0.9.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>変換候補から英単語を元のつづりに戻せます</h3>
         <ul>
-          <li><span class="kind new">新機能</span>候補の 9 番目 (最初のページの最後) に、その文節を打ったとおりの英字を出します。その後ろには、文節の中の英単語 (「マインを」の main) や、文節の境目をまたぐ英単語も出します。</li>
-          <li><span class="kind chg">改善</span>英字の候補を選んでから Esc を押すと、選ぶ前の入力中の状態に戻ります。</li>
+          <li><span class="kind new">新機能</span> 「main」が「マイン」に変換されたら、Space で候補を開き、最初のページの最後にある「main」を選びます（候補が 9 件以上なら 9 番目）。確定すると、次回からその語を英字として認識します。</li>
+          <li><span class="kind new">新機能</span> 元のつづりの後には、助詞を含む文節や複数の文節にまたがる英単語の候補も表示します。</li>
+          <li><span class="kind chg">改善</span> 英字の候補を選んだ後、確定前に Esc を押すと、選択前の状態に戻ります。</li>
         </ul>
       </div>
     </article>
     <article class="release" id="v0.8.0">
-      <div class="ver"><strong>0.8.0</strong><time datetime="2026-12-07">2026 年 12 月 7 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.8.0">v0.8.0</a></div>
-      <div>
-        <h3>入力中の文字を、見えているとおりに</h3>
-        <p>入力中に押したキーで、入力中の文字が消えたり、見えていない文字まで確定したりすることがありました。キーの扱いを Lean で書いて証明し、実装と突き合わせて、見つかった食い違いを直しました。</p>
+      <div class="ver"><strong>0.8.0</strong><time datetime="2026-12-07">2026年12月7日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.8.0" aria-label="v0.8.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>入力中の文字が消える問題を修正しました</h3>
         <ul>
-          <li><span class="kind chg">改善</span>英字 1 文字の語も、カタカナ・漢字とのあいだを空けます (T シャツ、A 型、R＆D 側)。これまではひらがなとのあいだだけ空けていました。</li>
-          <li><span class="kind fix">修正</span>入力中に使わないキー (Opt+← など) を押すと、入力中の文字が消えたり (テキストエディット)、消えた文字が次の打鍵で戻ってきたり (Notion) していたのを直しました。入力中は受け取って何もしません。</li>
-          <li><span class="kind fix">修正</span>候補を選んでいる途中にカタカナ・ひらがな・英数キーを押すと、残しておいた変換が画面から隠れ、Enter で見えていない文字まで確定していたのを直しました。</li>
-          <li><span class="kind fix">修正</span>「kya」と打って 1 字消してから英数キーを押すと「kya」が出ていたのを、「ki」にしました。</li>
-          <li><span class="kind fix">修正</span>大文字ではじめた英字を消し終えてから打った文字が、打ちかけのローマ字の前に入ることがあったのを直しました。</li>
+          <li><span class="kind fix">修正</span> テキストエディットや Notion で、入力中に Option + ← などを押しても未確定の文字が消えなくなりました。</li>
+          <li><span class="kind fix">修正</span> 候補の選択中にひらがな、カタカナ、英字に切り替えても、先に選んだ文節が表示されます。Enter で画面に見えている文字だけが確定します。</li>
+          <li><span class="kind fix">修正</span> 「kya」と入力して 1 文字削除し、英字に戻すと「ki」になります。大文字で始まる英単語を削除した後に、文字の順序が入れ替わる問題も修正しました。</li>
+          <li><span class="kind chg">改善</span> 「T シャツ」「A 型」のように、英字 1 文字とカタカナ・漢字の間にもスペースが入ります。</li>
         </ul>
       </div>
     </article>
     <article class="release" id="v0.7.0">
-      <div class="ver"><strong>0.7.0</strong><time datetime="2026-11-30">2026 年 11 月 30 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.7.0">v0.7.0</a></div>
-      <div>
-        <h3>記号と英字を、候補から直せる</h3>
-        <p>小数点が句点になる、識別子の <code>_</code> が全角になってかなに割られる、といった外れを、これまでは F10 を知らないと直せませんでした。外れても候補から戻せるようにし、よく打つ形は最初から正しく出すようにしました。</p>
+      <div class="ver"><strong>0.7.0</strong><time datetime="2026-11-30">2026年11月30日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.7.0" aria-label="v0.7.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>小数点や識別子を半角のまま入力できます</h3>
         <ul>
-          <li><span class="kind new">新機能</span>英数字に隣り合う記号を半角にした形 (3。14 → 3.14) を 2 番目の候補に、打ったとおりの英字 (F10 と同じもの) を最後の候補に出します。</li>
-          <li><span class="kind chg">改善</span>数字のあいだの <code>.</code> と <code>,</code> は半角のままにします (3.14、1,000.5、v1.2.3)。数字が続かなければ「。」「、」になります。</li>
-          <li><span class="kind chg">改善</span><code>_</code> でつながった並び (is_editable、__init__) は、打ったとおりの英字 1 語にします。続けて打った前後のかなは外します。</li>
-          <li><span class="kind chg">改善</span>自分で選んで覚えさせた語 (業務の用語など) を、直しの提案で一般の語に書き換えません。</li>
-          <li><span class="kind chg">改善</span>自動で英字にされた語を、確定してから 5 秒以内に Backspace で消すと、その語を英字にしにくくします。</li>
-          <li><span class="kind chg">改善</span>英数字と日本語のあいだの空白を、確定してから足すのをやめ、変換の表記に含めて出します。空けたくないときは、候補の 2 番目の「空けない形」を選びます。</li>
-          <li><span class="kind chg">改善</span>半角の空白を含む文にも、書き損じを指摘します。</li>
-          <li><span class="kind fix">修正</span>Slack などの Electron 系のアプリで、入力欄の先頭に空白が入ることがあったのを直しました。</li>
+          <li><span class="kind chg">改善</span> 「3.14」「1,000.5」「v1.2.3」のように、数字の間のピリオドとカンマは半角のまま残ります。</li>
+          <li><span class="kind chg">改善</span> <code>is_editable</code> や <code>__init__</code> は、前後に日本語があっても 1 語の識別子として扱います。</li>
+          <li><span class="kind new">新機能</span> 英数字に隣接する記号を半角にした表記を 2 番目の候補に追加しました。元の英字は候補一覧の末尾から選べます。</li>
+          <li><span class="kind chg">改善</span> 英数字と日本語の間に入るスペースを確定前に確認できます。スペースが不要な場合は、候補一覧でスペースのない表記を選びます。</li>
+          <li><span class="kind chg">改善</span> 自動で英字に変換された語を確定後 5 秒以内に Backspace で削除すると、次回からその語の英字候補の優先度が下がります。</li>
+          <li><span class="kind chg">改善</span> 半角スペースを含む文にも修正候補を表示します。学習した専門用語などを一般的な語に置き換える提案は控えます。</li>
+          <li><span class="kind fix">修正</span> Slack などで入力欄の先頭に余分なスペースが入る問題を修正しました。</li>
         </ul>
       </div>
     </article>
     <article class="release" id="v0.6.0">
-      <div class="ver"><strong>0.6.0</strong><time datetime="2026-11-22">2026 年 11 月 22 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.6.0">v0.6.0</a></div>
-      <div>
-        <h3>確定は、自分が押したときだけ</h3>
-        <p>候補を選んだあとに続けて打つと、それまでの変換がその場で確定していました。確定したあとは直せないので、Enter を押すまで確定しないようにしました。</p>
+      <div class="ver"><strong>0.6.0</strong><time datetime="2026-11-22">2026年11月22日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.6.0" aria-label="v0.6.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>候補を選んだ後も、確定せずに続きを入力できます</h3>
         <ul>
-          <li><span class="kind chg">改善</span>候補を選んだあとに続けて打っても確定しません。選んだ変換は残したまま続きを打て、Enter でまとめて確定します。Backspace は残した変換を 1 字ずつ消し、Esc は 1 回目で続きの分、2 回目で全部を取り消します。</li>
-          <li><span class="kind chg">改善</span>候補選択中に番号キーで最後の文節を選んでも、確定しません。</li>
-          <li><span class="kind new">新機能</span>記号を全角で入れます (<code>(</code> →「（」、<code>:</code> →「：」など)。数字・<code>%</code>・<code>'</code>・<code>`</code> は半角のままです。</li>
-          <li><span class="kind chg">改善</span>数字や記号も、何も打っていないときから入力中にします。数字・記号だけの文節は Space で全角と半角を選べます (2026 ⇄ ２０２６)。</li>
-          <li><span class="kind chg">改善</span>Shift+← → で区切りを直した文節を学習します。次から同じ区切りで変換されます。</li>
+          <li><span class="kind chg">改善</span> 番号キーで最後の文節を選んでも確定しません。続けて入力し、Enter でまとめて確定できます。</li>
+          <li><span class="kind chg">改善</span> Backspace で 1 文字ずつ削除できます。Esc を 1 回押すと追加入力した部分だけを、もう 1 回押すと全体を取り消せます。</li>
+          <li><span class="kind new">新機能</span> 数字や記号だけの文節でも、Space で全角と半角を選べます。かっこやコロンは全角、数字や <code>%</code>、<code>'</code>、<code>&#96;</code> は半角で入力されます。</li>
+          <li><span class="kind chg">改善</span> Shift + ← / → で調整した文節の区切りを学習し、次の変換に反映します。</li>
         </ul>
       </div>
     </article>
     <article class="release" id="v0.5.0">
-      <div class="ver"><strong>0.5.0</strong><time datetime="2026-11-16">2026 年 11 月 16 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.5.0">v0.5.0</a></div>
-      <div>
-        <h3>打った文章を、この Mac の中に記録できるように</h3>
-        <p>次に作りたい「文体の直し」(要らない言葉を削るなど) の材料を集めるための機能です。手元に残る文章は直し終えたものだけで、どう書き直したかは残りません。そこで、書いている途中の経過を記録できるようにしました。</p>
+      <div class="ver"><strong>0.5.0</strong><time datetime="2026-11-16">2026年11月16日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.5.0" aria-label="v0.5.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>入力や修正の履歴を Mac に保存できます</h3>
         <ul>
-          <li><span class="kind new">新機能</span>入力メニューの「打った文章を記録する (この Mac の中だけ)」で有効にできます。<strong>ふだんは無効</strong>です。</li>
-          <li><span class="kind new">新機能</span>残すのは、確定して入れた文字、英字モードで打った文字、削除キーを押した回数、Tab で反映した直し、改行する直前と入力先を離れるときのカーソル手前の文章です。</li>
-          <li><span class="kind new">新機能</span>記録は <code>~/Library/Application Support/Tsumugi/writing/</code> に月ごとのファイルで残り、本人だけが読み書きできます。どこにも送りません。</li>
-          <li><span class="kind new">新機能</span>パスワード管理アプリでは記録しません。<code>writingLogExcludedApps</code> で除くアプリを足せます。「記録した文章を消去…」でまとめて消せます。</li>
+          <li><span class="kind new">新機能</span> 入力記録は<strong>初期設定ではオフ</strong>です。このバージョンでは入力メニューの「打った文章を記録する (この Mac の中だけ)」で有効にできます。</li>
+          <li><span class="kind new">新機能</span> 確定した文字、英字モードで入力した文字、削除キーを押した回数、Tab で適用した修正を記録します。改行の直前や入力先を離れたときには、カーソル直前の文章も保存します。</li>
+          <li><span class="kind new">新機能</span> 記録は <code>~/Library/Application Support/Tsumugi/writing/</code> に月別に保存します。本人のみが読み書きでき、外部には送信しません。</li>
+          <li><span class="kind new">新機能</span> 一部のパスワード管理アプリは記録対象外です。<code>writingLogExcludedApps</code> で除外するアプリを追加できます。記録は「記録した文章を消去…」で削除できます。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.4.0">
-      <div class="ver"><strong>0.4.0</strong><time datetime="2026-11-16">2026 年 11 月 16 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.4.0">v0.4.0</a></div>
-      <div>
-        <h3>書き損じも指摘し、空白の補い方を整えた</h3>
+      <div class="ver"><strong>0.4.0</strong><time datetime="2026-11-16">2026年11月16日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.4.0" aria-label="v0.4.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>重複や脱字にも修正候補を表示します</h3>
         <ul>
-          <li><span class="kind new">新機能</span>確定して手が止まったとき、変換の取り違えに加えて書き損じも指摘します。助詞の重複 (をを)、同じ語の繰り返し (するする)、ひらがな 1 文字の脱字 (行きした → 行きました)、助詞の取り違え。Tab で直せます。</li>
-          <li><span class="kind chg">改善</span>数字と日本語のあいだも空けます (3 件、11 月 16 日)。日本語モードのまま打った数字の前にも補います。</li>
-          <li><span class="kind chg">改善</span>英字 1 文字は、ひらがなとのあいだだけ空けます (A の場合、Tシャツ)。コードを囲むバッククォートの外側も空けます。句読点・かっこ・スラッシュの前後は空けません。</li>
+          <li><span class="kind new">新機能</span> 「をを」「するする」のような重複や、助詞の誤り、脱字を検出します。「行きした → 行きました」などの修正候補は Tab で適用できます。</li>
+          <li><span class="kind chg">改善</span> 「3 件」「11 月 16 日」のように、数字と日本語の間にスペースを入れます。</li>
+          <li><span class="kind chg">改善</span> 英字 1 文字とひらがなの間や、コードを囲むバッククォートの外側にもスペースを入れます。句読点、かっこ、スラッシュの前後には入れません。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.3.1">
-      <div class="ver"><strong>0.3.1</strong><time datetime="2026-11-16">2026 年 11 月 16 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.3.1">v0.3.1</a></div>
-      <div>
-        <h3>直しの反映を確実に</h3>
+      <div class="ver"><strong>0.3.1</strong><time datetime="2026-11-16">2026年11月16日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.3.1" aria-label="v0.3.1 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>修正候補を適用すると元の文字が残る不具合を解消しました</h3>
         <ul>
-          <li><span class="kind chg">改善</span>入力メニューと切り替え時のアイコンを、角丸の四角から「つ」を抜いた形にしました。切り替え時の青い表示でも見えます。</li>
-          <li><span class="kind fix">修正</span>Chromium 系のアプリで 1〜2 文字の直しを反映すると、元の文字が消えずに後ろへ足されていた (「絵維持」→「絵維持英字」)。</li>
-          <li><span class="kind chg">改善</span>直しを反映できなかったときは、その場で知らせます (⌘Z で戻せます)。失敗したアプリには、次の版まで提案しません。</li>
-          <li><span class="kind fix">修正</span>直しが出ているときの Tab が、反映に失敗した場合にアプリへ渡り、フォーカスが隣の欄へ移っていた。</li>
-          <li><span class="kind fix">修正</span>1 文字の語を一度選んだだけで、その字ではじまる別の語まで割って変換していた (「えいじ」→「絵維持」)。</li>
+          <li><span class="kind fix">修正</span> Chromium 系のアプリで 1〜2 文字の修正を適用したときに、元の文字の後ろに修正後の文字が追加される問題を解消しました。</li>
+          <li><span class="kind chg">改善</span> 修正結果を確認できない場合は通知を表示します。⌘Z で元に戻せます。そのアプリでは次のバージョンまで修正候補の表示を停止します。</li>
+          <li><span class="kind fix">修正</span> 修正に失敗したときに Tab で別の入力欄に移動する問題を修正しました。</li>
+          <li><span class="kind fix">修正</span> 1 文字の語を選んだ影響で、別の語まで不自然に分割される問題を修正しました。</li>
+          <li><span class="kind chg">改善</span> 入力メニューと入力モードの切り替え時に表示する「つ」のアイコンを見やすくしました。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.3.0">
-      <div class="ver"><strong>0.3.0</strong><time datetime="2026-11-16">2026 年 11 月 16 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.3.0">v0.3.0</a></div>
-      <div>
-        <h3>英単語を、切り替えずに打てるように</h3>
+      <div class="ver"><strong>0.3.0</strong><time datetime="2026-11-16">2026年11月16日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.3.0" aria-label="v0.3.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>日本語入力のまま英単語を入力できます</h3>
         <ul>
-          <li><span class="kind new">新機能</span>日本語モードのまま英単語を打てます。<code>tabdenaosu</code> で「Tab で直す」。手がかりは、自分が書いたことのある語・大文字ではじめた語・ローマ字にならない綴り・OS 付属の単語表です。</li>
-          <li><span class="kind new">新機能</span>外れたときは英数キー (Ctrl+L / F10) で末尾を英単語に。続けて押すと語のはじまりが変わります。直した語は次から自動で英字になります。</li>
-          <li><span class="kind chg">改善</span>候補でかなを選び直した語は、英字にしにくくなります。英単語を 1 語ずつ確定したときも、あいだに空白を補います。</li>
-          <li><span class="kind new">新機能</span>アプリにアイコンを付けました (藍色の地に絹糸の「つ」)。</li>
-          <li><span class="kind new">新機能</span><code>tsumugi-cli learn-words</code> で、自分が書いた文章から英単語の語彙を読み込めます (単語と回数だけを保存)。</li>
+          <li><span class="kind new">新機能</span> 「tabdenaosu」と入力すると「Tab で直す」に変換されます。過去の入力、大文字の位置、つづり、macOS の単語辞書から英単語を判別します。</li>
+          <li><span class="kind new">新機能</span> F10 または Ctrl + L で末尾の語を英字に戻せます。繰り返し押すと変換範囲が変わります。</li>
+          <li><span class="kind chg">改善</span> 英字とかなのどちらを選んだかを学習します。英単語を 1 語ずつ確定した場合も、単語の間にスペースを入れます。</li>
+          <li><span class="kind new">新機能</span> <code>tsumugi-cli learn-words</code> で文章から英単語を登録できます。保存するのは単語と出現回数だけです。</li>
+          <li><span class="kind new">新機能</span> 藍色の背景に「つ」を描いたアプリアイコンを追加しました。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.2.4">
-      <div class="ver"><strong>0.2.4</strong><time datetime="2026-11-15">2026 年 11 月 15 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.4">v0.2.4</a></div>
-      <div>
-        <h3>英字と日本語のあいだの空白を自動で</h3>
+      <div class="ver"><strong>0.2.4</strong><time datetime="2026-11-15">2026年11月15日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.4" aria-label="v0.2.4 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>英字と日本語の間にスペースが入ります</h3>
         <ul>
-          <li><span class="kind new">新機能</span>英字と日本語のあいだの半角の空白を、打ち忘れたときに補います (「Tabで」→「Tab で」)。入力メニューで切れます。</li>
-          <li><span class="kind chg">改善</span>直しの反映を Tab だけにしました (Shift+Tab は廃止)。</li>
-          <li><span class="kind chg">改善</span>Space の 1 回目は、いまの変換を選んだまま候補を開くだけにしました。</li>
-          <li><span class="kind chg">改善</span>選んだ変換を 60 秒以内に同じ読みで直したら、前の選択を学習から外します。</li>
-          <li><span class="kind fix">修正</span>改行した直後に、先読みや直しが前の行の右端に出ていた。</li>
+          <li><span class="kind new">新機能</span> 「Tabで」を「Tab で」のように変換します。スペースの自動挿入は入力メニューでオフにできます。</li>
+          <li><span class="kind chg">改善</span> 修正候補の適用には Tab を使ってください。Shift + Tab での適用は廃止しました。</li>
+          <li><span class="kind chg">改善</span> Space を 1 回押すと、現在の候補を選択したまま一覧が開きます。</li>
+          <li><span class="kind chg">改善</span> 確定後 60 秒以内に同じ読みで別の候補を選び直すと、前の選択を学習データから除きます。</li>
+          <li><span class="kind fix">修正</span> 改行直後に予測候補や修正候補が前の行の右端に表示される問題を修正しました。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.2.3">
-      <div class="ver"><strong>0.2.3</strong><time datetime="2026-11-15">2026 年 11 月 15 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.3">v0.2.3</a></div>
-      <div>
+      <div class="ver"><strong>0.2.3</strong><time datetime="2026-11-15">2026年11月15日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.3" aria-label="v0.2.3 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>長文の入力中も文脈に応じた変換ができます</h3>
         <ul>
-          <li><span class="kind fix">修正</span>Notion や Claude など Chromium 系のアプリで、入力欄が 100 字を超えると直しの提案も文脈を踏まえた変換も働かなくなっていた。</li>
+          <li><span class="kind fix">修正</span> Notion や Claude などで、入力欄の文章が 100 文字を超えると文脈に応じた変換と修正候補の表示が停止する問題を修正しました。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.2.2">
-      <div class="ver"><strong>0.2.2</strong><time datetime="2026-11-15">2026 年 11 月 15 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.2">v0.2.2</a></div>
-      <div>
+      <div class="ver"><strong>0.2.2</strong><time datetime="2026-11-15">2026年11月15日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.2" aria-label="v0.2.2 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>Tab で修正候補を適用できます</h3>
         <ul>
-          <li><span class="kind chg">改善</span>直しの提案を Tab で反映できるようにしました。提案が出ていないときの Tab は、これまでどおりアプリへ渡します。</li>
+          <li><span class="kind chg">改善</span> 修正候補の表示中に Tab を押すと、提案された内容に置き換わります。候補がない場合は、入力先のアプリが Tab を処理します。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.2.1">
-      <div class="ver"><strong>0.2.1</strong><time datetime="2026-11-15">2026 年 11 月 15 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.1">v0.2.1</a></div>
-      <div>
+      <div class="ver"><strong>0.2.1</strong><time datetime="2026-11-15">2026年11月15日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.1" aria-label="v0.2.1 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>Electron アプリでの修正候補の表示と操作を改善しました</h3>
         <ul>
-          <li><span class="kind fix">修正</span>Electron 系のアプリ (チャット欄など) で、直しの提案が画面の外に出て見えなかった。</li>
-          <li><span class="kind fix">修正</span>Electron 系のアプリで、直しを反映するキーがアプリにも伝わり、フォーカスが前の欄へ移っていた。</li>
-          <li><span class="kind chg">改善</span>反映のあとの確認でカーソルの位置も見て、末尾に足されただけの失敗を見逃さないようにしました。</li>
+          <li><span class="kind fix">修正</span> チャットの入力欄などで修正候補が画面の外に表示される問題を修正しました。</li>
+          <li><span class="kind fix">修正</span> 修正を適用したときに、前の入力欄にフォーカスが移動する問題を修正しました。</li>
+          <li><span class="kind chg">改善</span> 修正後のカーソル位置を確認し、元の文字が残ったまま末尾に文字が追加された場合も検出します。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.2.0">
-      <div class="ver"><strong>0.2.0</strong><time datetime="2026-11-15">2026 年 11 月 15 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.0">v0.2.0</a></div>
-      <div>
-        <h3>取り違えを、後から指摘する</h3>
+      <div class="ver"><strong>0.2.0</strong><time datetime="2026-11-15">2026年11月15日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.2.0" aria-label="v0.2.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>確定後の誤変換に修正候補を表示します</h3>
         <ul>
-          <li><span class="kind new">新機能</span>確定した文を文全体の読みで読み直し、同音の取り違えや変換し忘れ (仕様率 → 使用率、じょうで → 上で) を小さく提案します。3 回見送った提案は出さなくなります。入力メニューから切れます。</li>
-          <li><span class="kind new">新機能</span><code>tsumugi-cli proofread</code> で直しの提案を計測でき、<code>tsumugi-cli score</code> で文の自然さを見られます。</li>
+          <li><span class="kind new">新機能</span> 「仕様率 → 使用率」のような同音異義語の誤変換や、「じょうで → 上で」のような変換漏れに修正候補を表示します。</li>
+          <li><span class="kind new">新機能</span> 同じ候補を 3 回見送ると、以降はその候補を表示しません。修正の提案は入力メニューでオフにできます。</li>
+          <li><span class="kind new">新機能</span> <code>tsumugi-cli proofread</code> で修正候補を、<code>tsumugi-cli score</code> で文の自然さを確認できます。</li>
         </ul>
       </div>
     </article>
-
     <article class="release" id="v0.1.0">
-      <div class="ver"><strong>0.1.0</strong><time datetime="2026-11-15">2026 年 11 月 15 日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.1.0">v0.1.0</a></div>
-      <div>
-        <h3>最初の公開版</h3>
+      <div class="ver"><strong>0.1.0</strong><time datetime="2026-11-15">2026年11月15日</time><br><a class="tag" href="https://github.com/Anieca/tsumugi/tree/v0.1.0" aria-label="v0.1.0 のソースコード">ソースコード</a></div>
+      <div class="notes">
+        <h3>Tsumugi を初めて公開しました</h3>
         <ul>
-          <li>ローマ字入力、ライブ変換、Space での候補選択、文節の伸縮</li>
-          <li>Mozc の辞書による変換と、zenz-v3.2-small による候補の並べ替え</li>
-          <li>カーソル前の文章 (最大 300 字) を文脈として変換・先読みに使う</li>
-          <li>Tab で続きを先読み入力</li>
-          <li>選んだ変換と読みの書き癖を、この Mac の中だけで学習。入力メニューから一時停止・全消去</li>
-          <li><code>install.sh</code> による一括インストールと更新、<code>scripts/uninstall.sh</code></li>
+          <li><span class="kind new">新機能</span> ローマ字を入力すると、Mozc の辞書と zenz を使って順次変換します。Space で候補を選び、Shift + ← / → で文節の長さを調整できます。</li>
+          <li><span class="kind new">新機能</span> カーソル直前の最大 300 文字をもとに変換候補や文章の続きを予測します。Tab で続きを確定できます。</li>
+          <li><span class="kind new">新機能</span> 選択した候補や読みの履歴を Mac 上で学習します。入力メニューで学習を一時停止したり、学習データを削除したりできます。</li>
+          <li><span class="kind new">新機能</span> <code>install.sh</code> でインストールと更新、<code>scripts/uninstall.sh</code> で削除できます。</li>
         </ul>
       </div>
     </article>
 
-    <p style="font-size:.9rem;color:var(--muted)">細かな変更は <a href="https://github.com/Anieca/tsumugi/blob/main/CHANGELOG.md">CHANGELOG.md</a> にあります。</p>
+    <p style="font-size:.9rem;color:var(--muted)">開発上の変更や設計の経緯は <a href="https://github.com/Anieca/tsumugi/blob/main/CHANGELOG.md">CHANGELOG.md</a> で確認できます。</p>
   </div>
 </section>
 </main>

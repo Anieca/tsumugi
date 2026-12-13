@@ -22,9 +22,14 @@ final class WritingLogTests: XCTestCase {
         }
     }
 
-    func testDisabledWritesNothing() {
+    func testLoggingIsOffByDefault() {
         let log = WritingLog(directory: dir)
         log.commit("こんにちは", app: "a")
+        XCTAssertFalse(log.isEnabled)
+        log.direct("a", app: "a")
+        log.delete(app: "a")
+        log.fix(from: "をを", to: "を", app: "a")
+        log.snapshot("入力例", app: "a")
         log.flush()
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
@@ -53,7 +58,15 @@ final class WritingLogTests: XCTestCase {
 
     func testExcludedAppsAndPermissions() throws {
         let log = WritingLog(directory: dir, isEnabled: true)
-        log.commit("ひみつ", app: "com.1password.1password")
+        XCTAssertTrue(WritingLog.defaultExcludedApps.contains("com.1password.1password"))
+        for app in WritingLog.defaultExcludedApps {
+            log.commit("入力例", app: app)
+            log.direct("a", app: app)
+            log.delete(app: app)
+            log.fix(from: "をを", to: "を", app: app)
+            log.snapshot("入力例", app: app)
+        }
+        log.flush()
         XCTAssertTrue(events().isEmpty)
         log.commit("あ", app: "a")
         let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).first)

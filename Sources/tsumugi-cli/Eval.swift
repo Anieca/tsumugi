@@ -49,7 +49,8 @@ struct PredictionEval {
             let line = String(raw)
             if line.isEmpty { close(); continue }
             if line.hasPrefix("#") {
-                if cur == nil || cur!.chunks.isEmpty { cur = Doc(name: String(line.dropFirst(2)), chunks: []) }
+                close()
+                cur = Doc(name: String(line.dropFirst(2)), chunks: [])
                 continue
             }
             let cols = line.components(separatedBy: "\t")

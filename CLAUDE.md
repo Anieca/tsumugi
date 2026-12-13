@@ -1,24 +1,21 @@
-# tsumugi で作業する Claude へ
+# Tsumugi の開発手順
 
-依頼された変更は、判断も含めてリリースまで自分でやりきる。持ち主はリリースノートで変更に気づき、気になったときだけ戻す。
-人に戻すものはない。確認を求めて止まらない。
+- 作業前に `sh scripts/ci-status.sh --wait` を実行する。終了コード 1 なら main の CI を先に修正する。それ以外の異常終了は理由を報告して止める。
+- 入力の仕様は `spec/` の Lean モデルと Swift の照合テスト、または `Tests/` と `Tools/release/scenarios.tsv` で検証する。学習データの形式を変える場合は旧形式の読み込みもテストする。
+- 検証と公開は release スキルに従う。コミット、CHANGELOG、docs は日本語で書く。
 
-このコードは Claude のものとして扱う。最高の水準にするためなら、作りも振る舞いも自由に変えてよく、破壊的変更や互換性の破壊も厭わない。
-迷ったら、使う人にとってよい入力になる方を選ぶ。決めたこと (版の番号を含む) は、理由とともに CHANGELOG の Unreleased の「### 判断」に
-1 行ずつ書く。破壊的変更は「### 破壊的変更」に、使う人が何をすればよいかと一緒に書く。学習内容の形を変えるなら、読み替えられるものは読み替える。
+## 公開できる情報
 
-振る舞いの決まりは散文で書かず、Lean の性質 (spec/)、型、テスト、打鍵シナリオ (Tools/release/scenarios.tsv) にする。
+入力ログ、実際の入力文、選び直した語をコミット、テスト、報告に含めない。分析結果は `build/` 内に置く。公開できるのは集計値、傾向、実データを使わずに作った再現例だけ。
 
-完了は `make release-check` が通り、push したコミットで GitHub Actions の CI が緑になること。CI が緑でないものはリリースしない
-(タグと GitHub Release は、版のコミットで CI が緑になったときに Actions が作る)。swift の動かないクラウドの作業セッションでは、
-CI の緑を検査とし、`sh scripts/release.sh <版> --cloud` で出す。作業の最初に `sh scripts/ci-status.sh` で main の CI を確かめ、赤ならほかより先にそれを直す。
-CI は release-check の一部 (`make ci`) を macos-15 (古めのコンパイラ) と macos-26 で回すので、手元で通っても落ちることがある。
-版を出すのは release スキル、定期リファクタリングは refactor スキル、入力ログからの改善は insights スキル。
-毎日 12:23 に、持ち主のチャットの定期実行が作業セッションへ「デイリー改善の定期起動です」と送る。受けたら `sh scripts/daily-precheck.sh`
-(0 以外なら出力に従って終える) → insights → refactor → release の順に回し、最後に `sh scripts/daily-precheck.sh --done`。
-手で回すなら `sh scripts/daily.sh` (この Mac の claude CLI のログインが要る)。
+## 日次処理
 
-**公開してはいけないもの:** このリポジトリは公開されている。持ち主が実際に打った文章・選び直した語・ログを、コミット・テスト・
-リリースノートに載せない。書くのは件数と傾向と、同じ失敗を再現する合成の例だけ。生のログと実際の例は build/ の中だけで扱う。
-匿名にできている自信がない例は使わない。`Tools/insights/guard.py` が release-check で一致を止める。
-コミット・CHANGELOG・docs は日本語で、CHANGELOG は使う人から見えることを常体で書く。
+「デイリー改善の定期起動です」を受けたら `sh scripts/daily-precheck.sh` を実行する。通常の作業前チェックは不要。
+
+| 終了コード | 処理 |
+|---|---|
+| 0 | `Tools/daily/prompt.md` を実行し、完了後に `sh scripts/daily-precheck.sh --done` |
+| 4 | main の CI を修正し、release スキルで patch 版を公開して終了 |
+| その他 | 理由を報告して終了 |
+
+手動実行は `sh scripts/daily.sh`。事前チェックと完了記録はスクリプトが行う。

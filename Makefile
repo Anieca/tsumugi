@@ -1,4 +1,4 @@
-.PHONY: all data llama typo-model dict build test spec release-check ci app install uninstall playground clean
+.PHONY: longform-data longform quality quality-baseline quality-check all data llama typo-model dict build test spec release-check ci app install uninstall playground clean
 
 all: app
 
@@ -19,6 +19,17 @@ build/system.dict: Tools/build_dict.py
 
 build: dict      ## すべてビルド
 	swift build -c release
+
+longform-data:
+	uv run --with janome==0.5.0 python Tools/eval/prepare_longform.py
+
+longform: dict
+	swift build -c release --product tsumugi-cli
+	python3 -B Tools/eval/longform.py $(LONGFORM_FLAGS)
+
+quality quality-baseline quality-check: dict
+	swift build -c release --product tsumugi-cli
+	python3 -B Tools/eval/quality.py $(if $(filter quality,$@),measure,$(patsubst quality-%,%,$@))
 
 test: dict       ## テスト
 	swift test

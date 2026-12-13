@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tsumugi — ローカル LLM を内蔵した日本語入力メソッド</title>
-<meta name="description" content="Tsumugi は、小さな LLM を内蔵した macOS の日本語入力メソッドです。文脈を読んで変換し、続きを先読みし、取り違えを後から指摘します。変換も学習もすべて Mac の中。">
+<meta name="description" content="Tsumugi は macOS 用の日本語入力メソッドです。文脈に応じた変換、予測入力、誤変換の修正をすべて Mac 上で行います。">
 <link rel="icon" href="images/icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
@@ -27,7 +27,7 @@
   <div class="wrap">
     <div>
       <h1>ことばを、紡ぐ。<br>文脈を読む日本語入力。</h1>
-      <p class="lead">Tsumugi は、小さな LLM を内蔵した macOS の日本語入力メソッドです。書いている文章を読んで同音異義語を選び、続きを先読みし、取り違えを後からそっと指摘します。変換も学習も、すべてこの Mac の中で行います。</p>
+      <p class="lead">Tsumugi は macOS 用の日本語入力メソッドです。文脈に合う漢字を選び、文章の続きを予測します。確定後も誤変換や脱字の修正を提案します。すべての処理は Mac 上で行います。</p>
       <div class="badges">
         <span class="badge">macOS 13 以降・Apple Silicon</span>
         <span class="badge">オフラインで動く</span>
@@ -48,14 +48,14 @@
 <section id="features">
   <div class="wrap">
     <h2>できること</h2>
-    <p class="sub">ふだんどおりローマ字で打つだけ。必要なときだけ、小さく手を貸します。</p>
+    <p class="sub">ローマ字入力の例とキー操作を紹介します。</p>
 
     <div class="feature">
       <div>
-        <h3>打ったそばから漢字になり、文脈で選び直す</h3>
+        <h3>文脈に合わせて漢字を変換</h3>
         <p>変換の土台は、自作の変換コア (ラティス + Viterbi) と Mozc の辞書。そこに超小型の言語モデル zenz (74MB) が加わり、カーソルより前の文章を読んで同音異義語を選びます。</p>
-        <p>前に「原稿の誤字を直したので、」と書いてあれば、「こうせい」は「校正」に。1 回 10〜30ms で、打鍵を待たせません。</p>
-        <p class="note">候補は <kbd>Space</kbd> で開き、<kbd>←</kbd> <kbd>→</kbd> で文節を移り、<kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> で区切りを伸び縮みさせます。</p>
+        <p>たとえば「原稿の誤字を直したので、」の後に「こうせい」と入力すると、「校正」が候補に挙がります。</p>
+        <p class="note">候補は <kbd>Space</kbd> で開き、<kbd>←</kbd> <kbd>→</kbd> で文節を移り、<kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> で文節の長さを調整します。</p>
       </div>
       <div class="stage" aria-label="変換の例">
         <div class="doc"><span class="ctx">原稿の誤字を直したので、</span><span class="pre">校正</span><span class="caret"></span></div>
@@ -70,11 +70,11 @@
 
     <div class="feature">
       <div>
-        <h3>続きが言い切れるときだけ、Tab で先読み</h3>
-        <p>入力の履歴と LLM から、続きを予測します。確かなときだけ、カーソルのそばに小さく出します。<kbd>Tab</kbd> で確定、無視して打ち続ければ消えます。</p>
-        <p>予測は、書いている文書の文脈と、自分の書き癖を踏まえます。よく書く挨拶やいつもの言い回しほど、少ない打鍵で書けるようになります。</p>
+        <h3>Tab で文章の続きを確定</h3>
+        <p>カーソルのそばに予測候補が表示されたら、<kbd>Tab</kbd> で確定できます。そのまま入力を続けると候補は消えます。</p>
+        <p>たとえば「ありが」まで入力した時点で「ありがとうございます」と表示されたら、残りの文字を入力する必要はありません。</p>
       </div>
-      <div class="stage" aria-label="先読みの例">
+      <div class="stage" aria-label="予測入力の例">
         <div class="doc"><span class="ctx">資料をお送りいただき、</span><span class="pre">ありが</span><span class="caret"></span></div>
         <div class="pill"><span class="ico spark">✦</span><span>ありがとうございます</span><span class="key">tab</span></div>
       </div>
@@ -82,12 +82,12 @@
 
     <div class="feature">
       <div>
-        <h3>取り違えを、後からそっと指摘</h3>
-        <p>文がひとまとまりになって手が止まったとき、文全体を読み直します。「仕様率 → 使用率」のような同音の取り違え、変換し忘れ、「をを」のような助詞の重複、「行きした」のような脱字を見つけたら、小さく提案します。</p>
-        <p><kbd>Tab</kbd> で反映。無視すれば消え、3 回見送った提案は二度と出しません。言い回しや文体には手を出しません。</p>
+        <h3>確定後も誤変換や脱字を修正</h3>
+        <p>入力がひと段落すると、確定した文章を確認します。「CPU の仕様率」を「CPU の使用率」に直すほか、「をを」のような重複や「行きした」のような脱字にも修正候補を表示します。</p>
+        <p><kbd>Tab</kbd> で修正を適用できます。そのまま入力を続けると候補は消えます。</p>
         <p class="note">入力先の文章を読めないアプリでは出ません。</p>
       </div>
-      <div class="stage" aria-label="直しの提案の例">
+      <div class="stage" aria-label="修正候補の例">
         <div class="doc">CPU の仕様率が高い<span class="caret"></span></div>
         <div class="pill"><span class="ico fix">✎</span><span class="from">の仕様率</span><span class="arrow">→</span><span>の使用率</span><span class="key">tab</span></div>
       </div>
@@ -97,7 +97,7 @@
       <div>
         <h3>英単語も、切り替えずにそのまま</h3>
         <p>日本語モードのまま英単語を続けて打てます。自分が書いたことのある語、大文字ではじめた語、ローマ字にならない綴りを英字とみなします。</p>
-        <p>英字と日本語のあいだ、数字と日本語のあいだには、打ち忘れた空白を自動で補います (「Tab で直す」「3 件」)。外れたときは英数キー (<kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>F10</kbd>) で直せば、次からはその語も英字になります。</p>
+        <p>「NY 旅行」「3 件」のように、英数字と日本語の間にスペースを入れます。英単語がかなに変換されたら、<kbd>Ctrl</kbd>+<kbd>L</kbd> または <kbd>F10</kbd> で英字に戻せます。</p>
       </div>
       <div class="stage" aria-label="英単語の例">
         <div class="typed">打鍵: <b>tabdenaosu</b></div>
@@ -109,14 +109,14 @@
 
     <div class="feature">
       <div>
-        <h3>使うほど、自分の入力になる</h3>
-        <p>選び直した変換、確定した言い回し、続けて打つ句のつながり、読みの並び (書き癖) を覚えます。学習はいつでも一時停止でき、まるごと消せます。</p>
+        <h3>よく使う語句を学習</h3>
+        <p>選び直した候補や確定した語句、読みの履歴を、次の変換や予測に使います。</p>
       </div>
       <div class="grid3" style="grid-template-columns:1fr 1fr">
-        <div class="card"><div class="mark">選</div><p>選び直した変換は、次から最初に出る</p></div>
+        <div class="card"><div class="mark">選</div><p>選び直した候補を優先する</p></div>
         <div class="card"><div class="mark">癖</div><p>よく打つ句のつながりを先読みに生かす</p></div>
         <div class="card"><div class="mark">止</div><p>学習は入力メニューから一時停止できる</p></div>
-        <div class="card"><div class="mark">消</div><p>学習内容は 1 ファイル。いつでも全消去</p></div>
+        <div class="card"><div class="mark">消</div><p>学習データをまとめて削除できる</p></div>
       </div>
     </div>
   </div>
@@ -132,19 +132,19 @@
         <p>変換・予測・学習はすべて Mac の中。LLM も Mac の上で動きます。</p>
       </div>
       <div class="card">
-        <div class="mark">読むだけ</div>
-        <p>先読みと直しのため、カーソルより前の文章 (最大 300 字) を読みます。メモリ上で使うだけで、保存しません。</p>
+        <div class="mark">文脈</div>
+        <p>変換や修正のために、カーソル直前の文章を最大 300 文字まで読み取ります。</p>
       </div>
       <div class="card">
-        <div class="mark">1 ファイル</div>
-        <p>学習内容は <code>user_model.json</code> の 1 ファイルだけ (本人のみ読み書き可)。入力メニューから消せます。</p>
+        <div class="mark">学習</div>
+        <p>変換の学習データは <code>user_model.json</code>、英単語は <code>latin_words.json</code> に保存します。</p>
       </div>
     </div>
     <div class="callout">
-      <strong>打った文章の記録 (ふだんは無効)</strong><br>
-      入力メニューの「打った文章を記録する」を有効にしたときだけ、入れた文字・削除キーの回数・反映した直し・改行する直前の文章を <code>~/Library/Application Support/Tsumugi/writing/</code> に残します。文体の直しを作るための材料で、どこにも送りません。パスワード管理アプリでは記録せず、「記録した文章を消去…」でいつでも消せます。
+      <strong>入力記録（初期設定ではオフ）</strong><br>
+      「入力内容をこの Mac に記録する」を有効にすると、入力した文字、削除キーを押した回数、修正前後の文字列、時刻、アプリの ID、Tsumugi のバージョンを <code>~/Library/Application Support/Tsumugi/writing/</code> に保存します。改行の直前や入力先を離れたときは、カーソル直前の文章も最大 300 文字まで保存します。入力記録は「記録した文章を消去…」で削除できます。学習データを削除しても入力記録は残ります。
     </div>
-    <p style="font-size:.9rem;color:var(--muted)">パスワード欄では、macOS の仕様で入力メソッドそのものが呼ばれません。</p>
+    <p style="font-size:.9rem;color:var(--muted)">パスワード欄や除外対象のアプリでは入力を記録しません。</p>
   </div>
 </section>
 
@@ -157,21 +157,21 @@
     <pre><code>curl -fsSL https://raw.githubusercontent.com/Anieca/tsumugi/main/install.sh | sh</code></pre>
     <p>辞書・モデル・llama.cpp を用意してビルドし、<code>~/Library/Input Methods</code> に入れて入力ソースとして有効にします。終わったら、メニューバーの入力メニューから Tsumugi を選んでください。一覧に出ないときは、一度ログアウトしてログインし直します。</p>
     <ul class="plain">
-      <li><strong>更新</strong>: 同じコマンドをもう一度実行します。版を指定するなら <code>TSUMUGI_REF=v0.9.8</code> を付けます。</li>
-      <li><strong>削除</strong>: <code>sh ~/.local/src/tsumugi/scripts/uninstall.sh</code> (学習内容も消すなら <code>--purge</code>)</li>
+      <li><strong>更新</strong>: 同じコマンドをもう一度実行します。バージョンを指定するには、末尾の <code>| sh</code> を <code>| TSUMUGI_REF=v0.9.8 sh</code> のように書き換えます。</li>
+      <li><strong>削除</strong>: <code>sh ~/.local/src/tsumugi/scripts/uninstall.sh</code> (学習データと入力記録も削除する場合は <code>--purge</code>)</li>
     </ul>
 
     <h3 style="margin-top:2em">キー操作</h3>
     <table>
       <tr><th>キー</th><th>はたらき</th></tr>
       <tr><td>文字</td><td>ローマ字入力。打つそばから変換される</td></tr>
-      <tr><td><kbd>Tab</kbd></td><td>先読みを確定 / 直しの提案を反映 (どちらも、出ているときだけ。出ていなければアプリへ渡す)</td></tr>
+      <tr><td><kbd>Tab</kbd></td><td>予測候補を確定、または修正候補を適用。候補がないときはアプリにキーを渡す</td></tr>
       <tr><td><kbd>Space</kbd></td><td>候補を開く / 次の候補</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd> / <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>文節の移動 / 伸縮</td></tr>
       <tr><td><kbd>Enter</kbd> / <kbd>Esc</kbd></td><td>確定 / 取り消し</td></tr>
       <tr><td><kbd>F6</kbd> <kbd>F7</kbd> <kbd>F10</kbd><br>(<kbd>Ctrl</kbd>+<kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>)</td><td>ひらがな・カタカナ・英数。英数は末尾の語を英単語にする (続けて押すと語のはじまりが変わる)</td></tr>
     </table>
-    <p style="font-size:.92rem;color:var(--muted)">先読み・直しの提案・空白の補い・英単語の扱い・学習・文章の記録は、どれもメニューバーの入力メニュー (「つ」の印) から切り替えられます。</p>
+    <p style="font-size:.92rem;color:var(--muted)">予測入力、修正候補、スペースの自動挿入、英単語の自動判別、学習、入力記録はメニューバーの「つ」から設定できます。</p>
   </div>
 </section>
 
@@ -180,7 +180,7 @@
     <h2>もっと知る</h2>
     <div class="grid3">
       <a class="card" href="releases.html" style="text-decoration:none;color:inherit"><div class="mark">新</div><h3>リリースノート</h3><p>版ごとに何が変わったか</p></a>
-      <a class="card" href="https://github.com/Anieca/tsumugi/blob/main/docs/DESIGN.md" style="text-decoration:none;color:inherit"><div class="mark">設</div><h3>設計と実測値</h3><p>変換・先読み・直しの考え方と、測った数字</p></a>
+      <a class="card" href="https://github.com/Anieca/tsumugi/blob/main/docs/DESIGN.md" style="text-decoration:none;color:inherit"><div class="mark">設</div><h3>設計と実測値</h3><p>変換・予測・修正の仕組みと評価結果</p></a>
       <a class="card" href="https://github.com/Anieca/tsumugi" style="text-decoration:none;color:inherit"><div class="mark">源</div><h3>ソースコード</h3><p>GitHub で公開しています (MIT License)</p></a>
     </div>
   </div>

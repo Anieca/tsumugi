@@ -28,6 +28,15 @@ final class SpacingTests: XCTestCase {
         XCTAssertEqual(Spacing.spaced("＆T型"), "＆T 型")
     }
 
+    func testAlphanumericRunsKeepInternalSpacing() {
+        for text in ["機種は iPhone16 です", "次は API2 の設定", "合計 120 件", "仕様は v1.2.3 です"] {
+            XCTAssertEqual(Spacing.spaced(text.replacingOccurrences(of: " ", with: "")), text)
+            XCTAssertEqual(Spacing.spaced(text), text)
+        }
+        XCTAssertFalse(Spacing.needsSpace(after: "API", before: "2", betweenWords: true))
+        XCTAssertFalse(Spacing.needsSpace(after: "2", before: "FA", betweenWords: true))
+    }
+
     func testNeedsSpace() {
         XCTAssertTrue(Spacing.needsSpace(after: "Tab", before: "で"))
         XCTAssertTrue(Spacing.needsSpace(after: "これは", before: "N"))

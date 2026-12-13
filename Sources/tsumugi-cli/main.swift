@@ -256,6 +256,13 @@ case "insights":
     let support = UserModel.defaultURL().deletingLastPathComponent()
     try Insights.run(dataDirectory: args.count > 1 ? URL(fileURLWithPath: args[1]) : support,
                      outDirectory: URL(fileURLWithPath: root + "/build/insights"), converter: converter)
+case "longform":
+    let withLLM = args.contains("--llm")
+    let model = withLLM ? ZenzModel(path: modelPath) : nil
+    if withLLM && model == nil { exit(1) }
+    try Longform.run(dictionary: dict, neural: model, learn: !args.contains("--no-learn"))
+case "quality":
+    try Quality.run(dictionary: dict, corpus: root + "/Tools/eval/corpus-habit.tsv")
 case "eval":
     // 例: tsumugi-cli eval [-v] [コーパス]   先読みの省打鍵率と的中率
     let rest = args.dropFirst().filter { $0 != "-v" }

@@ -1,0 +1,57 @@
+id	group	keys	expected
+c01	chat	mataashita	また明日|またあした
+c02	chat	otukaresamadesu	お疲れ様です
+c03	chat	imasugumukaimasu	今すぐ向かいます
+c04	chat	ryoukaishimashita	了解しました
+c05	chat	osokunarimasu	遅くなります
+c06	chat	suguikimasu	すぐ行きます
+c07	chat	daijoubudesu	大丈夫です
+c08	chat	renrakushimasu	連絡します
+w01	work	shiryouwookurimasu	資料を送ります
+w02	work	kaigiwohajimemasu	会議を始めます
+w03	work	nitteiwochouseisuru	日程を調整する
+w04	work	yoyakuwohenkousuru	予約を変更する
+w05	work	syuuseishimashita	修正しました
+w06	work	kekkawohoukokusuru	結果を報告する
+w07	work	kakuninwoonegaiitashimasu	確認をお願いいたします
+w08	work	raisyuugetsuyoubi	来週月曜日
+h01	homophone	hashiwowataru	橋を渡る|橋をわたる
+h02	homophone	hashiwotsukau	箸を使う|箸をつかう
+h03	homophone	amegafuru	雨が降る
+h04	homophone	amewonameru	飴をなめる|飴を舐める
+h05	homophone	kishaninoru	汽車に乗る
+h06	homophone	kishagakaku	記者が書く
+h07	homophone	hanagasaku	花が咲く
+h08	homophone	hanawokamu	鼻をかむ|鼻を噛む
+t01	tech	kansuuwoyobidasu	関数を呼び出す
+t02	tech	hairetsuwokaesu	配列を返す
+t03	tech	kensakukekka	検索結果
+t04	tech	seigensokudo	制限速度
+t05	tech	setteiwohozon	設定を保存
+t06	tech	gazouwoyomikomu	画像を読み込む
+t07	tech	shorijikan	処理時間
+t08	tech	mojiretsuwoatsukau	文字列を扱う
+m01	mixed	PDFwohiraku	PDF を開く
+m02	mixed	CPUnoondo	CPU の温度
+m03	mixed	URLwooshiete	URL を教えて
+m04	mixed	APIwotsukau	API を使う
+m05	mixed	Macdeugoku	Mac で動く
+m06	mixed	USBwosasu	USB を挿す|USB をさす
+m07	mixed	AIgijutsu	AI 技術
+m08	mixed	HTMLwokaku	HTML を書く
+m09	mixed	SQLwojikkou	SQL を実行
+m10	mixed	JSONwoyomu	JSON を読む
+m11	mixed	user_idwokaesu	user_id を返す
+m12	mixed	test_casewotsukuru	test_case を作る
+m13	mixed	GitHubdekanri	GitHub で管理
+m14	mixed	Swiftdekaku	Swift で書く
+m15	mixed	Linuxdesu	Linux です
+m16	mixed	CSVwohozon	CSV を保存
+a01	ambiguous	mainichiaruku	毎日歩く
+a02	ambiguous	manabukoto	学ぶこと
+a03	ambiguous	kanawokaku	かなを書く|仮名を書く
+a04	ambiguous	kamenokou	亀の甲|カメの甲
+a05	ambiguous	saketosakana	酒と魚
+a06	ambiguous	takewoueru	竹を植える
+a07	ambiguous	kiteimasu	来ています|着ています
+a08	ambiguous	sorenara	それなら

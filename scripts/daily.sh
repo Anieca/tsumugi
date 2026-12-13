@@ -1,6 +1,6 @@
 #!/bin/sh
 # 毎日の自走を、この Mac の claude CLI で手で回す: sh scripts/daily.sh   (ふだんは作業セッションが同じ手順を回す。CLAUDE.md)
-# 入力ログの分析 → 直す、定期リファクタリング、リリース。
+# 集計に変化がある場合だけ、修正前後の成績を比較する。
 # ログは ~/Library/Logs/tsumugi-daily/。同時に 1 つしか動かない。前回の変更がまだ出ていなければ何もしない。
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,7 +24,11 @@ sh scripts/daily-precheck.sh; pre=$?
 token=$(security find-generic-password -s tsumugi-daily-claude -a "$USER" -w 2>/dev/null || true)
 [ -n "$token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$token"
 
-claude -p "$(cat Tools/daily/prompt.md)" \
+case "$pre" in
+  0) task=$(cat Tools/daily/prompt.md) ;;
+  4) task="main の CI 失敗を修正し、release スキルで patch 版を公開してください。日次の分析とリファクタリングは行いません。" ;;
+esac
+claude -p "$task" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "TodoWrite" \
     "Bash(git:*)" "Bash(gh:*)" "Bash(swift:*)" "Bash(make:*)" "Bash(lake:*)" "Bash(cd:*)" \
@@ -35,9 +39,9 @@ claude -p "$(cat Tools/daily/prompt.md)" \
     "Bash(grep:*)" "Bash(wc:*)" "Bash(diff:*)" "Bash(mkdir:*)" \
   --output-format text
 status=$?
-if [ "$status" = 0 ] && [ "$pre" = 0 ]; then
-  sh scripts/daily-precheck.sh --done
-else
+if [ "$status" != 0 ]; then
   echo "claude が失敗した。ログインが切れているなら、ターミナルで claude を開いて /login するか、上のトークンを置き直す"
+elif [ "$pre" = 0 ]; then
+  sh scripts/daily-precheck.sh --done
 fi
 echo "== $(date) 終了 (claude の終了コード $status)"

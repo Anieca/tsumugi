@@ -396,7 +396,7 @@ final class TsumugiInputController: IMKInputController {
                 Self.markUnreliable(client.bundleIdentifier() ?? "")
                 ContextProbe.trace("直しの反映を確認できず\t\(client.bundleIdentifier() ?? "?")")
                 // 外部: 入力メソッドからは入れた文字を消せない (範囲の指定を無視するアプリは消す指示も無視する)
-                assistPanel.show(.notice("直しを反映できませんでした。⌘Z で戻せます"), at: self.caretRect(client))
+                assistPanel.show(.notice("修正結果を確認できませんでした。元に戻すには ⌘Z を押してください"), at: self.caretRect(client))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                     if self?.proofTicket.value == ticket { assistPanel.hide() }
                 }
@@ -419,12 +419,12 @@ final class TsumugiInputController: IMKInputController {
     // 外部: システムは打鍵のたびに menu() を呼ぶ
     // すべての項目にアクションを持たせる (アクションのない項目や区切り線は入れない)。
     private lazy var statsItem = NSMenuItem(title: "", action: #selector(showStats(_:)), keyEquivalent: "")
-    private lazy var predictItem = NSMenuItem(title: "続きを先読みする", action: #selector(togglePrediction(_:)), keyEquivalent: "")
-    private lazy var proofreadItem = NSMenuItem(title: "変換の取り違えや書き損じを指摘する", action: #selector(toggleProofread(_:)), keyEquivalent: "")
-    private lazy var mixedItem = NSMenuItem(title: "英単語を切り替えなしで打つ", action: #selector(toggleMixed(_:)), keyEquivalent: "")
-    private lazy var spacingItem = NSMenuItem(title: "英数字と日本語のあいだを空ける", action: #selector(toggleSpacing(_:)), keyEquivalent: "")
+    private lazy var predictItem = NSMenuItem(title: "入力候補を予測する", action: #selector(togglePrediction(_:)), keyEquivalent: "")
+    private lazy var proofreadItem = NSMenuItem(title: "誤変換や脱字の修正を提案する", action: #selector(toggleProofread(_:)), keyEquivalent: "")
+    private lazy var mixedItem = NSMenuItem(title: "日本語入力中に英単語を自動判別する", action: #selector(toggleMixed(_:)), keyEquivalent: "")
+    private lazy var spacingItem = NSMenuItem(title: "英数字と日本語の間にスペースを入れる", action: #selector(toggleSpacing(_:)), keyEquivalent: "")
     private lazy var pauseItem = NSMenuItem(title: "学習を一時停止", action: #selector(toggleLearning(_:)), keyEquivalent: "")
-    private lazy var writingItem = NSMenuItem(title: "打った文章を記録する (この Mac の中だけ)", action: #selector(toggleWritingLog(_:)), keyEquivalent: "")
+    private lazy var writingItem = NSMenuItem(title: "入力内容をこの Mac に記録する", action: #selector(toggleWritingLog(_:)), keyEquivalent: "")
     private lazy var inputMenu: NSMenu = {
         let menu = NSMenu(title: "Tsumugi")
         menu.addItem(statsItem)
@@ -511,11 +511,12 @@ final class TsumugiInputController: IMKInputController {
         let engine = Engine.shared
         if engine.writingLogEnabled { engine.writingLogEnabled = false; return }
         let alert = NSAlert()
-        alert.messageText = "打った文章を記録しますか？"
+        alert.messageText = "入力内容をこの Mac に記録しますか？"
         alert.informativeText = """
-        Tsumugi で入れた文字、削除キーの回数、反映した直し、改行する直前のカーソルの手前の文章 (最大 300 字) を、\
-        この Mac の ~/Library/Application Support/Tsumugi/writing に残します。どこにも送りません。
-        パスワード欄では記録されません (macOS が入力メソッドを呼ばないため)。それ以外の欄に打った内容はすべて残ります。
+        入力した文字、削除キーを押した回数、修正前後の文字列を、時刻、アプリの ID、Tsumugi のバージョンとともに保存します。改行の直前や入力先を離れたときには、カーソル直前の文章も最大 300 文字まで保存します。
+
+        保存先は ~/Library/Application Support/Tsumugi/writing/ です。外部には送信しません。
+        パスワード欄と除外対象のアプリでは記録しません。その他の入力欄では機密情報も記録される場合があります。
         """
         alert.addButton(withTitle: "記録する")
         alert.addButton(withTitle: "キャンセル")
@@ -527,7 +528,7 @@ final class TsumugiInputController: IMKInputController {
         let log = Engine.shared.writingLog
         let alert = NSAlert()
         alert.messageText = "記録した文章を消去しますか？"
-        alert.informativeText = "この Mac に残した文章の記録 (\(ByteCountFormatter.string(fromByteCount: Int64(log.size), countStyle: .file))) を削除します。取り消せません。"
+        alert.informativeText = "この Mac に保存した入力記録 (\(ByteCountFormatter.string(fromByteCount: Int64(log.size), countStyle: .file))) を削除します。この操作は取り消せません。学習データは残ります。"
         alert.addButton(withTitle: "消去")
         alert.addButton(withTitle: "キャンセル")
         alert.alertStyle = .warning
@@ -538,7 +539,7 @@ final class TsumugiInputController: IMKInputController {
     @objc func forgetAll(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "学習した内容をすべて消去しますか？"
-        alert.informativeText = "覚えた変換と言い回し、英単語の語彙がこの Mac から削除されます。取り消せません。"
+        alert.informativeText = "変換、言い回し、英単語の学習データを削除します。この操作は取り消せません。記録した文章は残ります。"
         alert.addButton(withTitle: "消去")
         alert.addButton(withTitle: "キャンセル")
         alert.alertStyle = .warning

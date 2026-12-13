@@ -137,6 +137,11 @@ ul.plain li { margin: .35em 0; }
 /* リリースノート */
 .release { display: grid; grid-template-columns: 170px 1fr; gap: 30px; padding: 34px 0; }
 .release + .release { border-top: 1px solid var(--line); }
+.release:has(> .internal) { padding: 12px 0; grid-template-columns: 220px 1fr; gap: 16px; align-items: baseline; }
+.release:has(> .internal) .ver { position: static; display: flex; justify-content: space-between; align-items: baseline; }
+.release:has(> .internal) .ver strong { font-size: 1rem; }
+.release .internal { margin: 0; color: var(--muted); font-size: .92rem; }
+.release .notes { min-width: 0; overflow-wrap: anywhere; }
 .release .ver { position: sticky; top: 76px; align-self: start; }
 .release .ver strong { display: block; font-family: var(--serif); font-size: 1.5rem; color: var(--ai); letter-spacing: .02em; }
 .release .ver time { color: var(--muted); font-size: .85rem; }
@@ -161,6 +166,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   .feature { grid-template-columns: 1fr; gap: 20px; }
   .grid3 { grid-template-columns: 1fr; }
   .release { grid-template-columns: 1fr; gap: 8px; }
+  .release:has(> .internal) { grid-template-columns: 1fr; gap: 3px; }
   .release .ver { position: static; }
   .top nav { gap: 14px; white-space: nowrap; }
   .top nav a:nth-child(-n+3) { display: none; }

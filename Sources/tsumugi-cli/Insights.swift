@@ -46,7 +46,8 @@ enum Insights {
                 findings.append(Finding(category: "latin-false-positive", reading: lower, chosen: "(かな)", top: lower, count: Double(rejected)))
             }
         }
-        findings += commitsErasedWithinSecondsAndRetyped(in: dataDirectory.appendingPathComponent("writing"))
+        var rates = [String: [String: Int]]()
+        findings += commitsErasedWithinSecondsAndRetyped(in: dataDirectory.appendingPathComponent("writing"), rates: &rates)
 
         try FileManager.default.createDirectory(at: outDirectory, withIntermediateDirectories: true)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
@@ -59,13 +60,13 @@ enum Insights {
             local += "\n## \(key): \(title) — \(items.count) 件\n"
             for f in items.prefix(30) { local += "- \(f.reading) → \(f.chosen) (1 番目: \(f.top)、\(Int(f.count)) 回)\n" }
         }
-        let summaryData = try JSONSerialization.data(withJSONObject: ["date": day, "categories": summary], options: [.prettyPrinted, .sortedKeys])
+        let summaryData = try JSONSerialization.data(withJSONObject: ["date": day, "categories": summary, "retyping": rates], options: [.prettyPrinted, .sortedKeys])
         try summaryData.write(to: outDirectory.appendingPathComponent("summary.json"))
         try local.write(to: outDirectory.appendingPathComponent("\(day).md"), atomically: true, encoding: .utf8)
         print(String(data: summaryData, encoding: .utf8)!)
     }
 
-    static func commitsErasedWithinSecondsAndRetyped(in directory: URL) -> [Finding] {
+    static func commitsErasedWithinSecondsAndRetyped(in directory: URL, rates: inout [String: [String: Int]]) -> [Finding] {
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [] }
         var out: [Finding] = []
         let iso = ISO8601DateFormatter()
@@ -74,18 +75,28 @@ enum Insights {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             var last: (kind: String, t: Double, s: String)?
             var deleted = 0
+            var previousApp = "", previousVersion = ""
             for line in text.split(separator: "\n") {
                 guard let data = line.data(using: .utf8),
                       let e = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let kind = e["k"] as? String, let stamp = e["t"] as? String,
-                      let t = iso.date(from: stamp)?.timeIntervalSince1970 else { continue }
+                      let t = iso.date(from: stamp)?.timeIntervalSince1970 else { last = nil; continue }
+                let app = e["app"] as? String ?? "?"
+                let version = e["version"] as? String ?? ""
+                if app != previousApp || version != previousVersion || app == "?" { last = nil }
+                previousApp = app
+                previousVersion = version
+                if kind == "commit", !version.isEmpty, app != "?" {
+                    rates[version, default: [:]]["commits", default: 0] += 1
+                }
                 let s = e["s"] as? String ?? ""
-                if kind == "delete", let l = last, l.kind == "commit", t - l.t < 10 {
+                if kind == "delete", let l = last, l.kind == "commit", t >= l.t, t - l.t < 10 {
                     deleted = e["n"] as? Int ?? 1
                     last = (kind, t, l.s)
                     continue
                 }
-                if kind == "commit", let l = last, l.kind == "delete", deleted > 0, t - l.t < 20 {
+                if kind == "commit", let l = last, l.kind == "delete", deleted > 0, t >= l.t, t - l.t < 20 {
+                    if !version.isEmpty { rates[version, default: [:]]["retyped", default: 0] += 1 }
                     out.append(Finding(category: "retype-after-commit", reading: "", chosen: s, top: l.s, count: 1))
                 }
                 deleted = 0

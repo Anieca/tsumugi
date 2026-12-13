@@ -217,6 +217,13 @@ public final class MixedSegmenter {
                 let local = pins.compactMap { p -> Range<Int>? in
                     p.lowerBound >= i && p.upperBound <= j ? (p.lowerBound - i)..<(p.upperBound - i) : nil
                 }
+                if local.isEmpty, !last, chars[j].isNumber, j - i >= 3,
+                   chars[i].isLowercase, chars[i + 1].isUppercase, chars[i + 2].isLowercase,
+                   part.allSatisfy(\.isLetter) {
+                    pieces.append(MixedPiece(isEnglish: true, raw: part, text: part))
+                    i = j
+                    continue
+                }
                 if let solved = solve(part, pins: local, allowPending: last && !final) {
                     pieces += solved.pieces
                     pending = solved.pending

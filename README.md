@@ -2,37 +2,53 @@
 
 [![CI](https://github.com/Anieca/tsumugi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Anieca/tsumugi/actions/workflows/ci.yml)
 
-ローカル LLM を内蔵した、自作の日本語入力メソッド (macOS)。
+Tsumugi は macOS 用の日本語入力メソッドです。変換、予測、学習はすべて Mac 上で行います。
 
-- **ライブ変換** — 打ったそばから漢字になる。変換コア (ラティス + Viterbi) は自作、辞書データは Mozc OSS。
-- **LLM が文脈で見直す** — 超小型モデル zenz (74MB) が左文脈を読んで同音異義語を選ぶ。1 回 10〜30ms、すべて端末内。
-- **Tab で先読みを確定** — 履歴と LLM から、続きが言い切れるときだけ小さく提案する。LLM は書いている文書の文脈と、自分の書き癖を踏まえて予測する。
-- **変換の取り違えを後から指摘** — 文がまとまったところで文全体を読み直し、「仕様率 → 使用率」のような同音の取り違えや変換し忘れ、「をを」のような助詞の重複や脱字を見つけて、Tab で直せる。
-- **使うほど賢くなる** — 選び直した変換、確定した句、句のつながり、読みの並び (書き癖) を学習する。止められて、消せる。
+- **ライブ変換**　ローマ字を入力すると、Mozc の辞書と小型言語モデル zenz が文脈に合う変換候補を選びます。
+- **予測入力**　よく使う言い回しや直前の文章から続きを予測します。候補が表示されたら Tab で確定できます。
+- **修正候補**　確定後に「CPU の仕様率 → CPU の使用率」のような誤変換や、「をを」のような重複を見つけると、修正を提案します。
 
-![先読みと候補](docs/images/panels.png)
+![予測入力と変換候補](docs/images/panels.png)
 
-![直しの提案](docs/images/correction.png)
+![修正候補](docs/images/correction.png)
 
-紹介ページは [anieca.github.io/tsumugi](https://anieca.github.io/tsumugi/)、版ごとの変更は [リリースノート](https://anieca.github.io/tsumugi/releases.html)。設計の考え方と実測値は [docs/DESIGN.md](docs/DESIGN.md)。
-
-> **いまの状態**: 個人開発の試作段階です。署名済みのインストーラはまだ配布していないため、ソースからビルドして使います。
-> Apple Silicon の Mac (M1 以降) で動作を確認しています。
+[紹介ページ](https://anieca.github.io/tsumugi/) ・ [リリースノート](https://anieca.github.io/tsumugi/releases.html) ・ [設計と実測値](docs/DESIGN.md)
 
 ## プライバシー
 
-- 変換・予測・学習はすべて Mac の中で行います。入力内容をネットワークに送る処理はありません。
-- 先読みと直しの提案のため、入力先のカーソルより前の文章 (最大 300 字) を読みます。メモリ上で使うだけで、保存しません。
-  - 動きを調べたいときは `defaults write io.github.anieca.inputmethod.Tsumugi ContextProbe -bool YES` を実行して入力メソッドを再起動すると、アプリ名・カーソル位置・読めた文字数、打ったキーの種類 (文字キーは「文字」とだけ)、文節数と字数の変化、直しを提案・適用したことを `~/Library/Application Support/Tsumugi/context-probe.log` に記録します (文章そのものは記録しません。ふだんは無効)。
-- 見送った直しの提案は、同じものを繰り返さないよう、直す前後の数文字だけをこの Mac の設定に覚えます。
-- 学習内容は `~/Library/Application Support/Tsumugi/user_model.json` (本人のみ読み書き可) の 1 ファイルだけです。
-- 打った文章そのものは、ふだんは保存しません。入力メニューの「打った文章を記録する」を有効にしたときだけ、入れた文字・削除キーの回数・反映した直し・改行する直前のカーソルの手前の文章 (最大 300 字) を `~/Library/Application Support/Tsumugi/writing/` (本人のみ読み書き可) に残します。文体の直しを作るための材料で、どこにも送りません。パスワード管理アプリでは記録しません (`defaults write io.github.anieca.inputmethod.Tsumugi writingLogExcludedApps -array <アプリの ID>` で足せます)。「記録した文章を消去…」で消せます。
-- 入力メニューから学習の一時停止と全消去ができます。パスワード欄では macOS の仕様で Tsumugi は呼ばれません。
+Tsumugi は入力内容を外部に送信しません。変換や修正のため、カーソル直前の文章を最大 300 文字まで読み取ります。
+
+**学習データと入力記録は別々に管理します。** 保存先は `~/Library/Application Support/Tsumugi/` です。
+
+| 種類 | 保存する内容 | ファイル |
+|---|---|---|
+| 変換の学習 | 選び直した候補、確定した語句、語句のつながり、読みの履歴 | `user_model.json` |
+| 英単語の学習 | 英字で確定した語や、かなに戻した回数 | `latin_words.json` |
+| 入力記録（初期設定ではオフ） | 入力した文字、削除キーを押した回数、修正前後の文字列、時刻、アプリの ID、Tsumugi のバージョン、改行直前や入力先を離れたときのカーソル直前の文章（最大 300 文字） | `writing/*.jsonl` |
+
+メニューバーの「つ」から「学習した内容をすべて消去…」を選ぶと、変換と英単語の学習データを削除できます。入力記録は「入力内容をこの Mac に記録する」で有効にし、「記録した文章を消去…」で削除します。
+
+パスワード欄や[除外対象のアプリ](Sources/TsumugiCore/WritingLog.swift)では入力を記録しません。除外対象を追加するには、次のコマンドの `com.example.app` をアプリの ID に置き換え、実行後に入力メソッドを再起動します。
+
+```sh
+defaults write io.github.anieca.inputmethod.Tsumugi writingLogExcludedApps -array-add com.example.app
+```
+
+同じ修正候補の表示を抑えるため、修正前後の文字列の組を macOS の設定に保存します。
+
+<details>
+<summary>動作確認用のログ</summary>
+
+`defaults write io.github.anieca.inputmethod.Tsumugi ContextProbe -bool YES` を実行し、入力メソッドを再起動すると、`context-probe.log` にアプリの ID、カーソル位置、読み取れた文字数、キーの種類、文節数、修正の提案と適用状況を記録します。本文は記録しません。停止するには `YES` を `NO` に変えて再実行し、入力メソッドを再起動します。
+
+</details>
 
 ## インストール (ソースから)
 
-必要なもの: Apple Silicon の Mac、macOS 13 以降、Xcode (Swift 5.9 以降)、python3、cmake (なければ Homebrew で自動で入れます)。
-ダウンロードとビルドで 10 分ほどかかり、約 1.5GB の空きが要ります。
+現在は試作段階で、署名済みインストーラは配布していません。
+
+Apple Silicon 搭載の Mac、macOS 13 以降、Xcode（Swift 5.9 以降）、Python 3 が必要です。cmake がない場合は Homebrew でインストールします。
+ダウンロードとビルドで 10 分ほどかかり、約 1.5 GB の空き容量が必要です。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Anieca/tsumugi/main/install.sh | sh
@@ -42,11 +58,11 @@ curl -fsSL https://raw.githubusercontent.com/Anieca/tsumugi/main/install.sh | sh
 `~/Library/Input Methods` に入れて入力ソースとして有効にします。終わったらメニューバーの入力メニューから Tsumugi を選びます。
 一覧に出ないときは一度ログアウトしてログインし直してください。
 
-- **更新**: 同じコマンドをもう一度実行する。版を指定するなら `TSUMUGI_REF=v0.2.2` を付ける
-- **削除**: `sh ~/.local/src/tsumugi/scripts/uninstall.sh` (学習内容も消すなら `--purge`)
-- メニューバーの入力メニューが開かなくなったときは `killall TextInputMenuAgent` で macOS 側のメニューを再起動する
+- **更新**: 同じコマンドをもう一度実行します。バージョンを指定する場合は、パイプの右側を `TSUMUGI_REF=v0.9.7 sh` に変更します。
+- **削除**: `sh ~/.local/src/tsumugi/scripts/uninstall.sh` (学習データと入力記録も削除する場合は `--purge`)
+- メニューバーの入力メニューが開かなくなったときは `killall TextInputMenuAgent` で macOS 側のメニューを再起動します。
 
-手で進める場合:
+### 手動でビルドする
 
 ```sh
 git clone https://github.com/Anieca/tsumugi.git && cd tsumugi
@@ -56,7 +72,7 @@ make test      # テスト
 make install   # build/Tsumugi.app を作り ~/Library/Input Methods に入れて有効化
 ```
 
-登録せずに試すだけなら:
+入力ソースに登録せずに試す場合は、上の手順の `make install` を次のコマンドに置き換えます。
 
 ```sh
 make playground
@@ -64,24 +80,31 @@ make playground
 
 ## 使い方
 
-| キー | はたらき |
+| キー | 操作 |
 |---|---|
-| 文字 | ローマ字入力。打つそばから変換される |
-| Tab | 先読みを確定 / 直しの提案を反映 (どちらも、出ているときだけ) |
-| Space | 候補を開く / 次の候補 |
-| ← → / Shift+← → | 文節の移動 / 伸縮 |
+| Tab | 表示中の予測候補を確定、または修正候補を適用 |
+| Space | 候補一覧を開く。もう一度押すと次の候補へ移動 |
+| ← / → | 前後の文節へ移動 |
+| Shift + ← / → | 文節を短くする / 長くする |
 | Enter / Esc | 確定 / 取り消し |
-| F6・F7・F10 (Ctrl+J・K・L) | ひらがな・カタカナ・英数 (英数は、末尾の語を英単語にする。続けて押すと語のはじまりが変わる) |
+| F6 / F7（Ctrl + J / Ctrl + K） | ひらがな / カタカナに変換 |
+| F10（Ctrl + L） | 末尾の語を英字に変換。繰り返し押すと変換範囲が変わる |
 
-入力メニュー (メニューバーの「つ」の印) から、先読みの切り替え、直しの提案の切り替え、英数字と日本語のあいだを空けるかの切り替え、英単語を切り替えなしで打つかの切り替え、学習の一時停止、学習内容の消去、打った文章の記録の切り替えと消去ができる。
+日本語入力のまま `NYryokou` と打つと「NY 旅行」になります。「これは API2 です」のように日本語と半角英数字の間にはスペースが入ります。英字と数字が続く「API2」は分割しません。英単語の自動判別とスペースの自動挿入は、入力メニューで個別に切り替えられます。
 
-英単語は、日本語モードのまま続けて打てる。`tabdenaosu` で「Tab で直す」、`NYryokou` で「NY 旅行」。自分が書いたことのある語、大文字ではじめた語、ローマ字にならない綴りを英字とみなす。外れたら英数キーで直すと、次からはその語も自動で英字になる。入力メニューの「英単語を切り替えなしで打つ」で切れる。
+修正候補を使わない場合は、そのまま入力を続けてください。入力先の文章を読み取れないアプリでは修正候補を表示しません。
 
-直しの提案は、確定して手が止まったときに、いま書いている文に変換の取り違えや書き損じ (助詞の重複、脱字、同じ語の繰り返し) があれば小さく出る。無視して打ち続ければ消え、3 回見送った提案は二度と出ない。
-入力先の文章を読めないアプリや、置き換えが正しく働かないアプリでは出ない。助詞の誤りや言い回しには手を出さない。
-学習は自動で、候補を選び直して確定した変換、確定した言い回し、続けて打つ句のつながり、読みの並びを覚える。
+## 変換品質の評価
+
+`make quality` で、第一候補の正解率、英字の誤判定、省打鍵率、入力処理時間の p95 を測定できます。個人の入力履歴は使いません。
+初回に `make longform-data` で公開文書の読みを作成し（要 uv）、`make longform` で 1,000 文字あたりの手動修正回数を測定できます。
+修正前に `make quality-baseline`、修正後に `make quality-check` を実行すると、同じデータで成績を比較できます。
+
+[評価データの作り方と採否基準](Tools/eval/README.md)
 
 ## 開発用 CLI
+
+`make build` でビルドしてから実行します。
 
 ```sh
 .build/release/tsumugi-cli convert きょうはいいてんきですね      # 辞書だけで変換
@@ -89,7 +112,7 @@ make playground
 .build/release/tsumugi-cli predict ありがとうご                  # 続きの予測と確率
 .build/release/tsumugi-cli type kyouha "<space>" "<enter>"       # 打鍵を流す
 .build/release/tsumugi-cli eval -v                               # 先読みの省打鍵率と的中率を測る
-.build/release/tsumugi-cli proofread Tools/eval/proofread.txt    # 文を読み直して直しの提案を出す
+.build/release/tsumugi-cli proofread Tools/eval/proofread.txt    # 修正候補を表示
 TSUMUGI_EVAL_LEARN=1 .build/release/tsumugi-cli eval Tools/eval/corpus-habit.tsv  # 学習つきで測る
 ```
 
@@ -107,7 +130,7 @@ TSUMUGI_EVAL_LEARN=1 .build/release/tsumugi-cli eval Tools/eval/corpus-habit.tsv
 | `Sources/TsumugiCore` | ローマ字、辞書、変換、学習、入力セッション、読み直し (UI 非依存) |
 | `Sources/TsumugiLLM` | llama.cpp で zenz を動かす |
 | `Sources/TsumugiTypo` | (試作) 誤字検出モデルを Core ML で動かす。計測用の `tsumugi-cli` だけが使い、入力メソッドには入らない |
-| `Sources/TsumugiUI` | 候補リストと先読み・直しのピル、キー対応 |
+| `Sources/TsumugiUI` | 候補リストと予測候補・修正候補、キー対応 |
 | `Sources/TsumugiIME` | InputMethodKit の入力メソッド本体 |
 | `Sources/TsumugiPlayground` | 登録なしで試せるウインドウ |
 | `Tools/build_dict.py` | Mozc 辞書 → バイナリ辞書 |

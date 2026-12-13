@@ -23,6 +23,11 @@ other=$(git status --porcelain --untracked-files=no | grep -v -E '^.. (CHANGELOG
 [ -z "$other" ] || { echo "CHANGELOG・docs 以外の変更が残っている (先にコミットすること):"; echo "$other"; exit 1; }
 git rev-parse -q --verify "refs/tags/v$V" >/dev/null && { echo "タグ v$V はもうある"; exit 1; }
 
+if [ -f build/quality/active ]; then
+  [ "$CLOUD" = 0 ] || { echo "日次処理では Mac での評価が必要です"; exit 1; }
+  make quality-check
+fi
+
 # CI が緑でないコミットからは版を出さない。手元で通っても、CI の古いコンパイラや素の環境で落ちることがある
 if [ -n "$(git log --oneline origin/main..HEAD)" ]; then git push -q origin HEAD:main; fi
 sh scripts/ci-status.sh --wait HEAD || { echo "CI が緑でないので版を出さない。落ちたジョブのログを読んで直し、流し直す"; exit 1; }

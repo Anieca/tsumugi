@@ -30,6 +30,8 @@ step() { printf "\n== %s\n" "$1"; }
 
 if wants test; then
   step "テスト"
+  python3 -B Tools/release/test_notes.py
+  sh Tools/daily/test-precheck.sh > "$OUT/precheck.log" || { cat "$OUT/precheck.log"; exit 1; }
   swift test 2>&1 | tee "$OUT/test.log" | grep -E "error:|Executed [0-9]+ tests" | tail -3
   grep -q "with 0 failures" "$OUT/test.log" && ! grep -q "error:" "$OUT/test.log" || {
     echo "- ✗ テストが落ちた ($OUT/test.log)" >> "$OUT/report.md"; grep -E "error:" "$OUT/test.log" | sort -u | head -20; exit 1; }
@@ -65,6 +67,7 @@ fi
 if wants scenarios; then
   step "打鍵シナリオ"
   python3 Tools/release/check.py scenarios
+  python3 -B Tools/eval/test_quality.py
 fi
 
 if wants compare; then

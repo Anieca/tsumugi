@@ -14,3 +14,7 @@ nnをまたぐ英単語	-	mainnomode <space> <pick:mainのも> <enter>	commit^=m
 日本語だけ	-	kyouhaiitenkidesune <enter>	commit=今日はいい天気ですね
 識別子	-	konois_editablewo <enter>	commit=この is_editable を
 大文字ではじめた語	-	NYryokou <enter>	commit=NY 旅行
+英数字の両側にスペース	-	korehaAPI2desu <enter>	commit=これは API2 です
+数字の両側にスペース	-	goukei3ken <enter>	commit=合計 3 件
+製品名の英数字は分けない	-	iPhone16desu <enter>	commit=iPhone16 です
+スペースの自動挿入なし	TSUMUGI_NO_SPACING=1	korehaAPI2desu <enter>	commit=これはAPI2です
