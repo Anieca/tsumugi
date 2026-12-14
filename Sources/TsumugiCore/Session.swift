@@ -35,6 +35,11 @@ public struct SessionView: Equatable {
 }
 
 public final class Session {
+    public var observation: InputObservation?
+
+    public func displayed(_ ghost: Ghost) {
+        observation?.show(ghost, prefix: composer.kana.count)
+    }
     private enum Mode { case idle, composing, selecting }
 
     private let converter: Converter
@@ -165,6 +170,19 @@ public final class Session {
 
     @discardableResult
     public func handle(_ key: Key) -> Bool {
+        let tracking = directInput ? nil : observation
+        let composing = isComposing
+        tracking?.begin(key)
+        defer {
+            if let tracking {
+                if case .char = key, mode == .composing {
+                    tracking.progress(composer.kana, pending: composer.pending, visible: ghost)
+                } else if ghost == nil {
+                    tracking.end(.expired)
+                }
+                tracking.finishKey(cancelled: composing && !isComposing && (key == .escape || key == .backspace))
+            }
+        }
         switch mode {
         case .idle: return handleIdle(key)
         case .composing: return handleComposing(key)
@@ -331,11 +349,14 @@ public final class Session {
             focus = (focus + (key == .left ? segments.count - 1 : 1)) % segments.count
             loadCandidates()
         case .shiftLeft, .shiftRight:
+            let old = segments.map(\.reading)
             resizeFocused(key == .shiftLeft ? -1 : 1)
+            if old != segments.map(\.reading) { observation?.action("resize") }
         case .enter:
             commitSelection()
         case .escape, .backspace:
             mode = .composing
+            observation?.back()
             held = heldBeforeSelecting
             pins = pinsBeforeSelecting
             pinCycle = nil
@@ -443,6 +464,9 @@ public final class Session {
     }
 
     private func scheduleNeural(reading: String, predict: Bool = true, plan: MixedPlan? = nil) {
+        if let observation, !directInput {
+            observation.context(spaced(held + live).joined(), length: composer.raw.count)
+        }
         let gen = bumpGeneration()
         guard let neural, !reading.isEmpty || plan != nil else { return }
         let context = String((leftContext + held.map(\.surface).joined()).suffix(Self.contextWindow))
@@ -477,19 +501,31 @@ public final class Session {
             return
         }
 
-        let result = OSAllocatedUnfairLock(initialState: (waiting: true, segments: [Segment]?.none))
+        let measure = observation != nil && !directInput && (plan?.pieces.contains { $0.role == .kana && $0.text.count >= 2 } ?? (reading.count >= 2))
+            ? observation?.neural() : nil
+        let start = InputObservation.now
+        let result = OSAllocatedUnfairLock(initialState: (waiting: true, completed: false, segments: [Segment]?.none, run: 0.0, wait: 0.0))
         let done = DispatchSemaphore(value: 0)
         queue.async { [weak self] in
+            let began = measure == nil ? 0 : InputObservation.now
             let refined = refine()
-            let waiting = result.withLock {
+            let run = measure == nil ? 0 : InputObservation.now - began
+            let state = result.withLock {
+                $0.completed = true
                 $0.segments = refined
-                return $0.waiting
+                $0.run = run
+                return $0
             }
             done.signal()
-            if !waiting, let refined {
+            if !state.waiting, refined != nil || measure != nil {
                 DispatchQueue.main.async {
-                    guard let self, self.isCurrent(gen), self.mode == .composing else { return }
-                    self.applyRefined(refined)
+                    guard let self, self.isCurrent(gen), self.mode == .composing else {
+                        measure?("discarded", state.wait, run, true)
+                        return
+                    }
+                    guard let refined else { measure?("empty", state.wait, run, true); return }
+                    let applied = self.applyRefined(refined)
+                    measure?(applied ? "late" : "protected", state.wait, run, true)
                     self.onAsyncUpdate?()
                 }
             }
@@ -501,23 +537,32 @@ public final class Session {
                 }
             }
         }
-        _ = done.wait(timeout: .now() + neuralDeadline)
+        let timeout = done.wait(timeout: .now() + neuralDeadline) == .timedOut
         let ready = result.withLock {
             $0.waiting = false
-            return $0.segments
+            $0.wait = InputObservation.now - start
+            return $0
         }
-        if let ready { applyRefined(ready) }
+        if let segments = ready.segments {
+            let applied = applyRefined(segments)
+            measure?(applied ? (timeout ? "late" : "onTime") : "protected", ready.wait, ready.run, timeout)
+        } else if ready.completed {
+            measure?("empty", ready.wait, ready.run, timeout)
+        }
     }
 
-    private func applyRefined(_ refined: [Segment]) {
+    @discardableResult
+    private func applyRefined(_ refined: [Segment]) -> Bool {
         let text = refined.map(\.surface).joined()
-        for seg in live where seg.learned && !text.contains(seg.surface) { return }
+        for seg in live where seg.learned && !text.contains(seg.surface) { return false }
         live = refined
+        return true
     }
 
     private func enterSelecting(_ parts: [Segment], chosen: Bool = false) {
         bumpGeneration()
         ghost = nil
+        observation?.selecting(spaced(held + live).joined())
         mode = .selecting
         heldBeforeSelecting = held
         pinsBeforeSelecting = pins
@@ -645,6 +690,8 @@ public final class Session {
     }
 
     private func select(_ index: Int) {
+        observation?.action("choice")
+        if latinOptions[index] != nil || index == wholeRawIndex { observation?.action("latin") }
         if let base = candidateBase, segments.count != base.segments.count || pins != base.pins {
             segments = base.segments
             explicit = base.explicit
@@ -758,6 +805,7 @@ public final class Session {
 
     private func holdSelection() {
         learnSelection()
+        observation?.held(spaced(segments).joined())
         held = segments
         clearComposition()
         mode = .composing
@@ -812,6 +860,7 @@ public final class Session {
     }
 
     private func commit(ghost g: Ghost) {
+        observation?.accept(prefix: composer.kana.count)
         let unk = converter.dictionary.unknownId
         commit([Segment(reading: g.reading, surface: g.text, lid: unk, rid: unk, cost: 0)], reading: g.reading)
     }
@@ -824,6 +873,10 @@ public final class Session {
         let text = all.map(\.surface).joined()
         let pieces = spaced(all)
         let shown = pieces.joined()
+        if !directInput && !text.isEmpty {
+            observation?.end(.expired)
+            observation?.commit(shown, length: lastCommittedReading.count)
+        }
         erasable = nil
         if !autoLatin.isEmpty {
             var words: [(String, Int)] = []

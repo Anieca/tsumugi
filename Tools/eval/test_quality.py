@@ -10,6 +10,24 @@ import daily
 import longform
 import quality
 import retype
+import observations
+
+
+class ObservationTests(unittest.TestCase):
+    def test_groups_and_outcomes(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "metrics-2026-12-14-0.15.0.json"
+            c = {"ghost.shown": 1, "ghost.typed": 1, "key.4": 19, "key.100": 1}
+            path.write_text(json.dumps({"test": {"short": c, "long": c}}))
+            rows = observations.read(Path(root))
+            row = rows["0.15.0", "test", "全体"]
+            self.assertEqual(row["ghost.shown"], 2)
+            self.assertEqual(observations.p95(row, "key."), "≤4ms")
+            self.assertEqual(len(observations.read(Path(root), True)), 2)
+            self.assertFalse(observations.read(Path(root), day="2026-12-13"))
+            row["ghost.tab"] = 1
+            with self.assertRaises(ValueError):
+                observations.validate(row)
 
 
 class ComparisonTests(unittest.TestCase):

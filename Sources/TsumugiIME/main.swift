@@ -147,15 +147,28 @@ final class TsumugiInputController: IMKInputController {
         // 外部: 英数 (102)・かな (104) はシステムがモードを切り替え済みで、アプリへ流すと空白が入る
         if event.keyCode == 102 || event.keyCode == 104 { return true }
         guard let session else { return false }
+        let log = Engine.shared.writingLog
+        if log.isEnabled {
+            let app = textClient?.bundleIdentifier()
+            if session.observation?.app != app || session.observation?.isValid != true {
+                session.observation?.end(.left)
+                session.observation = log.observation(app: app)
+            }
+        } else { session.observation = nil }
+        let observation = session.observation
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { if !directInput { observation?.latency(since: start) } }
         proofTicket.advance()
         if let c = correction {
             correction = nil
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if event.keyCode == 48, mods.isEmpty, !session.isComposing {
                 // 反映できなかったときも Tab はアプリへ渡さない (提案を見て押した Tab で、フォーカスが隣へ移ってしまう)
-                if !apply(c) { assistPanel.hide() }
+                let report = observation?.application()
+                if !apply(c, report: report) { report?(.failure); assistPanel.hide() }
                 return true
             }
+            observation?.end(event.keyCode == 53 ? .escape : .continued)
             assistPanel.hide()
         }
         if directInput && !session.isComposing {
@@ -180,6 +193,9 @@ final class TsumugiInputController: IMKInputController {
                 ContextProbe.trace("入力中にショートカット\t無視")
                 return true
             }
+            observation?.shortcut(undo: event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+                && event.charactersIgnoringModifiers?.lowercased() == "z")
+            observation?.end(.expired)
             assistPanel.hide()
             logPassThrough(event)
             return false
@@ -214,6 +230,7 @@ final class TsumugiInputController: IMKInputController {
         if let mode = value as? String {
             let roman = mode == Self.romanMode
             if roman != directInput {
+                session?.observation?.end(.expired)
                 directInput = roman
                 session?.setDirectInput(roman)
                 render()
@@ -239,7 +256,10 @@ final class TsumugiInputController: IMKInputController {
         ContextProbe.trace("入力先から離れた")
         proofTicket.advance()
         correction = nil
+        session?.observation?.end(.left)
         session?.commitAll()
+        proofTicket.advance()
+        session?.observation = nil
         logSnapshot()
         Engine.shared.writingLog.flush()
         session?.resetContext()
@@ -278,6 +298,7 @@ final class TsumugiInputController: IMKInputController {
             if correction == nil { assistPanel.hide() }
             return
         }
+        if correction != nil { session.observation?.end(.replaced) }
         correction = nil
         var rect = NSRect.zero
         if view.isComposing {
@@ -287,6 +308,7 @@ final class TsumugiInputController: IMKInputController {
             rect = caretRect(client) ?? .zero
         }
         assistPanel.show(content, at: rect == .zero ? nil : rect)
+        if case .ghost(let ghost, _) = content { session.displayed(ghost) }
     }
 
     private func scheduleProofread() {
@@ -308,6 +330,7 @@ final class TsumugiInputController: IMKInputController {
                           self.session?.view.ghost == nil,
                           self.textBeforeCursor()?.hasSuffix(found.tail) == true, let client = self.textClient else { return }
                     self.correction = found
+                    self.session?.observation?.correction()
                     engine.noteShown(found)
                     let rect = self.caretRect(client)
                     ContextProbe.trace("直しを提案\t\(found.from.count) 字\tカーソルの位置 \(rect.map { "\(Int($0.minX)),\(Int($0.minY))" } ?? "不明")")
@@ -355,7 +378,7 @@ final class TsumugiInputController: IMKInputController {
     }
 
     /// 直す箇所からカーソルまでをまとめて置き換えるので、カーソルは元の位置に残る。
-    private func apply(_ c: Correction) -> Bool {
+    private func apply(_ c: Correction, report: ((InputObservation.Application) -> Void)?) -> Bool {
         guard let client = textClient else { return false }
         let sel = client.selectedRange()
         let length = (c.tail as NSString).length
@@ -384,12 +407,13 @@ final class TsumugiInputController: IMKInputController {
         // 外部: 範囲を指定した置き換えを正しく扱わないアプリがある。読み直して違えば、この版ではそのアプリに提案しない
         let ticket = proofTicket.advance()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self, self.proofTicket.value == ticket, let client = self.textClient else { return }
+            guard let self, self.proofTicket.value == ticket, let client = self.textClient else { report?(.unknown); return }
             let now = client.selectedRange()
             let n = (c.fixedTail as NSString).length
             // 末尾に足されただけでも末尾の文字列は一致するので、位置も見る。読めなければ位置だけで決める
             let after = now.location >= n ? client.attributedSubstring(from: NSRange(location: now.location - n, length: n))?.string : nil
             let ok = now.location == sel.location - length + n && (after == nil || after == c.fixedTail)
+            report?(now.location == NSNotFound || (ok && after == nil) ? .unknown : ok ? .success : .failure)
             if ok {
                 self.scheduleProofread()
             } else {
@@ -486,6 +510,7 @@ final class TsumugiInputController: IMKInputController {
     }
 
     @objc func toggleProofread(_ sender: Any?) {
+        session?.observation?.end(.expired)
         Engine.shared.proofreadEnabled.toggle()
         proofTicket.advance()
         correction = nil
@@ -515,6 +540,7 @@ final class TsumugiInputController: IMKInputController {
         alert.informativeText = """
         入力した文字、削除キーを押した回数、修正前後の文字列を、時刻、アプリの ID、Tsumugi のバージョンとともに保存します。改行の直前や入力先を離れたときには、カーソル直前の文章も最大 300 文字まで保存します。
 
+        先読みや修正の採用、候補操作、変換時間も日別・アプリ別・バージョン別に集計します。
         保存先は ~/Library/Application Support/Tsumugi/writing/ です。外部には送信しません。
         パスワード欄と除外対象のアプリでは記録しません。その他の入力欄では機密情報も記録される場合があります。
         """

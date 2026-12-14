@@ -12,9 +12,20 @@ public final class WritingLog {
     ]
 
     public var isEnabled: Bool {
-        didSet { if !isEnabled { flush() } }
+        didSet { if !isEnabled { epoch += 1; flush() } }
     }
-    public var excludedApps: Set<String>
+    public var excludedApps: Set<String> { didSet { epoch += 1 } }
+    private var epoch = 0
+    private let metrics = ObservationStore()
+
+    public func observation(app: String?) -> InputObservation? {
+        guard let directory, let app, !app.isEmpty, isEnabled, !excludedApps.contains(app) else { return nil }
+        let valid = { [weak self, epoch] in self?.epoch == epoch }
+        return InputObservation(app: app, valid: valid) { [weak self] group, counts in
+            guard let self, valid() else { return }
+            self.metrics.add(counts, app: app, group: group, at: self.now(), directory: directory)
+        }
+    }
 
     private let directory: URL?
     private let now: () -> Date
@@ -47,11 +58,14 @@ public final class WritingLog {
     public func snapshot(_ text: String, app: String?) { record(.snapshot, app: app, text: text) }
 
     public func flush() {
+        metrics.flush()
         lock.lock(); defer { lock.unlock() }
         flushPending()
     }
 
     public func eraseAll() {
+        epoch += 1
+        metrics.clear()
         lock.lock(); defer { lock.unlock() }
         pending = nil
         dirty = []

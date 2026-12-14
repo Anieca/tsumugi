@@ -52,6 +52,11 @@ def finish():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["start"]:
+        import observations
+        try:
+            observations.report(observations.read(observations.ROOT))
+        except (OSError, ValueError, TypeError, AttributeError):
+            print("操作集計を読み込めませんでした。入力記録の分析を続けます。")
         start(json.loads((INSIGHTS / "summary.json").read_text()))
     elif sys.argv[1:] == ["finish"]:
         finish()

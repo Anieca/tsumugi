@@ -419,6 +419,8 @@ final class SessionTests: XCTestCase {
         session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
         session.neuralDeadline = 0
         session.predictionEnabled = false
+        var stats = Counts()
+        session.observation = InputObservation(app: "test", valid: { true }) { _, c in stats.merge(c, uniquingKeysWith: +) }
         session.onAsyncUpdate = { [weak session] in
             XCTAssertEqual(session?.view.markedText, "講演を")
             updated.fulfill()
@@ -428,6 +430,27 @@ final class SessionTests: XCTestCase {
         type("wo")
         gate.signal()
         wait(for: [updated], timeout: 3)
+        XCTAssertGreaterThan(stats["zenz.discarded"] ?? 0, 0)
+        XCTAssertEqual(stats["zenz.late"], 1)
+        XCTAssertEqual(stats["zenz.timeout"], stats["zenz.requests"])
+    }
+
+    func testObservationSeparatesBrowsingFromChanging() {
+        var stats = Counts()
+        session.observation = InputObservation(app: "test", valid: { true }) { _, c in stats.merge(c, uniquingKeysWith: +) }
+        type("kouenn")
+        session.handle(.space)
+        session.handle(.escape)
+        session.handle(.enter)
+        session.handle(.backspace)
+        type("kouenn")
+        session.handle(.space)
+        session.handle(.down)
+        session.handle(.enter)
+        XCTAssertEqual(stats["commit"], 2)
+        XCTAssertEqual(stats["returned"], 1)
+        XCTAssertEqual(stats["other"], 1)
+        XCTAssertEqual(stats["deleteAfter"], 1)
     }
 
     func testLateConversionUpdatesComposition() {
