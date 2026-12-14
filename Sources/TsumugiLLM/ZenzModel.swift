@@ -2,9 +2,7 @@ import CLlama
 import Foundation
 import TsumugiCore
 
-/// かな漢字変換に特化した超小型 GPT-2 モデル zenz (v3 系) を llama.cpp で動かす。
-///
-/// プロンプト書式 (v3):  [\u{EE02}左文脈] \u{EE00}カタカナの読み \u{EE01}変換結果 </s>
+// 外部: zenz v3 のプロンプト書式は [\u{EE02}左文脈] \u{EE00}カタカナの読み \u{EE01}変換結果 </s>
 public final class ZenzModel: NeuralAssist {
     private static let inputTag = "\u{EE00}"
     private static let outputTag = "\u{EE01}"
@@ -12,24 +10,21 @@ public final class ZenzModel: NeuralAssist {
 
     private let llm: LlamaRunner
     private let eos: llama_token
-    /// 直前の変換結果。次の変換の「当て推量」として 1 回の評価でまとめて検証する。
     private var lastOutput: [llama_token] = []
     private let lock = NSLock()
 
-    /// 読みの続きを予測するとき、1 トークンごとに必要な確信度。
     public var predictionTokenThreshold: Float = 0.4
-    /// 予測全体 (各トークンの確率の積) に必要な確信度。
     public var predictionThreshold: Float = 0.2
     public init?(path: String, useGPU: Bool = false) {
         guard let llm = LlamaRunner(path: path, useGPU: useGPU) else { return nil }
         self.llm = llm
-        // zenz の文末は "</s>"。語彙に設定された EOS とは一致しないことがあるので文字列から引く
+        // 外部: zenz の文末は "</s>" で、語彙に設定された EOS とは一致しないことがある
         let t = llm.tokenize("</s>", addSpecial: false, parseSpecial: true)
         eos = t.count == 1 ? t[0] : llm.eos
     }
 
     private func tokenize(_ text: String) -> [llama_token] {
-        // zenz のトークナイザに合わせ、空白は全角に、改行は取り除く
+        // 外部: zenz のトークナイザに合わせ、空白は全角にし、改行は除く
         let t = llm.tokenize(text.replacingOccurrences(of: " ", with: "\u{3000}").replacingOccurrences(of: "\n", with: ""), addSpecial: true)
         return t.isEmpty ? [llm.bos] : t
     }
@@ -40,15 +35,13 @@ public final class ZenzModel: NeuralAssist {
     private func logits(_ tokens: [llama_token]) -> UnsafeMutablePointer<Float>? { llm.logits(tokens) }
     private func argmax(_ logits: UnsafeMutablePointer<Float>) -> (llama_token, Float) { llm.argmax(logits) }
 
-    /// 左文脈として渡す文字数。40 → 80 字で先読みの的中が上がり、それ以上では変わらなかった (Tools/eval)。
+    // 根拠: 左文脈は 40 → 80 字で先読みの的中が上がり、それ以上では変わらなかった (Tools/eval)。
     private static let contextLength = 100
 
     private func contextPrefix(_ left: String) -> String {
         let trimmed = String(left.suffix(Self.contextLength))
         return trimmed.isEmpty ? "" : Self.contextTag + trimmed
     }
-
-    // MARK: NeuralAssist
 
     public func convert(reading: String, leftContext: String, isCancelled: () -> Bool) -> String? {
         lock.lock(); defer { lock.unlock() }
@@ -58,8 +51,7 @@ public final class ZenzModel: NeuralAssist {
         var out: [llama_token] = []
         let limit = reading.count * 2 + 8
         var next: llama_token?
-        // 打鍵ごとに読みは 1 文字ずつしか伸びないので、前回の出力の大半は今回も正しい。
-        // 前回の出力を続けて 1 バッチで評価し、モデルの選択と一致するところまでを一気に採用する。
+        // 読みは打鍵ごとに 1 文字しか伸びないので、前回の出力を 1 バッチで検証し、モデルの選択と一致するところまで採用する。
         if !lastOutput.isEmpty {
             let guess = Array(lastOutput.prefix(limit))
             let p = promptTokens.count
@@ -104,12 +96,10 @@ public final class ZenzModel: NeuralAssist {
         var tokens = tokenize(prompt)
         var continuation: [UInt8] = []
         var confidence: Float = 1
-        // 読みの続きを、確信が続くかぎり伸ばす。句読点・入力の終わり・自信のない文字の手前で止める。
         for _ in 0..<24 {
             if isCancelled() { return nil }
             guard let l = logits(tokens) else { return nil }
             var (tok, p) = argmax(l)
-            // 自分の書き癖を混ぜる: 混ぜた確率 = (1 - w) × LLM + w × 書き癖
             let soFar = readingPrefix + String(decoding: continuation, as: UTF8.self).hiragana
             if let h = habit?(soFar), h.weight > 0 {
                 let llmChoice = String(decoding: piece(tok), as: UTF8.self).hiragana
@@ -133,7 +123,6 @@ public final class ZenzModel: NeuralAssist {
         return NeuralPrediction(reading: readingPrefix + more, surface: nil, confidence: confidence)
     }
 
-    /// かな 1 文字に対応するトークン (zenz は読みをカタカナ 1 文字ずつ扱う)。
     private var kanaTokens: [Character: llama_token?] = [:]
 
     private func token(for kana: Character) -> llama_token? {
@@ -144,7 +133,6 @@ public final class ZenzModel: NeuralAssist {
         return one
     }
 
-    /// 検証・計測用: 続きの予測を閾値なしで出す。
     public func debugPredict(readingPrefix: String, leftContext: String) -> [(String, Float)] {
         lock.lock(); defer { lock.unlock() }
         var tokens = tokenize(contextPrefix(leftContext) + Self.inputTag + readingPrefix.katakana)
@@ -159,17 +147,13 @@ public final class ZenzModel: NeuralAssist {
         return out
     }
 
-    /// 採点のしかた。
     public enum Scoring {
-        /// 文章そのものの自然さ。
         case text
-        /// 読み (かな) の並びの自然さ。
         case reading
         /// 与えた読みが、その表記に変換される確からしさ。
         case surface(reading: String)
     }
 
-    /// 文の各トークンをモデルがどれだけ確からしいと見ているか (確率) を返す。
     public func score(_ text: String, leftContext: String = "", as scoring: Scoring) -> [(String, Float)] {
         lock.lock(); defer { lock.unlock() }
         let head: String, body: String
@@ -190,14 +174,11 @@ public final class ZenzModel: NeuralAssist {
         return out
     }
 
-    /// 対数確率の合計。採点できなければ nil。
     public func logProbability(_ text: String, leftContext: String = "", as scoring: Scoring) -> Float? {
         let r = score(text, leftContext: leftContext, as: scoring)
         return r.isEmpty ? nil : r.reduce(Float(0)) { $0 + log(max($1.1, 1e-30)) }
     }
 }
-
-// MARK: 読み直し
 
 extension ZenzModel: ProofreadScorer {
     /// 読み全体を変換し直す。打鍵中の変換とは別に動くので、そちらの当て推量 (lastOutput) には触れない。
@@ -226,8 +207,6 @@ extension ZenzModel: ProofreadScorer {
         logProbability(text, leftContext: leftContext, as: .text)
     }
 }
-
-// MARK: 文法の見直し
 
 extension ZenzModel: TextScorer {
     public func tokens(text: String, leftContext: String, alternatives: Int) -> [ScoredToken] {

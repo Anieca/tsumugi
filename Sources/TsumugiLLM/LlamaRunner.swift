@@ -1,8 +1,7 @@
 import CLlama
 import Foundation
 
-/// llama.cpp のモデル 1 つと、その評価状態。トークン列を評価して次のトークンの確率を読む。
-/// スレッド安全ではないので、使う側でロックする。
+// 外部: llama.cpp の評価状態はスレッド安全ではないので、使う側でロックする。
 final class LlamaRunner {
     private let model: OpaquePointer
     private let ctx: OpaquePointer
@@ -10,7 +9,6 @@ final class LlamaRunner {
     private var batch: llama_batch
     let nVocab: Int
     private let capacity: Int
-    /// 直前に評価したトークン列。共通の接頭辞は KV キャッシュを再利用する。
     private var cached: [llama_token] = []
     private var batchStart = 0
 
@@ -54,7 +52,6 @@ final class LlamaRunner {
 
     var bos: llama_token { llama_vocab_bos(vocab) }
     var eos: llama_token { llama_vocab_eos(vocab) }
-    /// 一度に評価できるトークン数の上限。
     var maxTokens: Int { capacity - 12 }
 
     func tokenize(_ text: String, addSpecial: Bool, parseSpecial: Bool = false) -> [llama_token] {
@@ -102,12 +99,10 @@ final class LlamaRunner {
         llama_get_logits_ith(ctx, Int32(pos - batchStart))
     }
 
-    /// tokens を評価して最後の位置のロジットを返す。
     func logits(_ tokens: [llama_token]) -> UnsafeMutablePointer<Float>? {
         decode(tokens, logitsFrom: tokens.count - 1) ? logits(at: tokens.count - 1) : nil
     }
 
-    /// 最尤のトークンとその確率。
     func argmax(_ logits: UnsafeMutablePointer<Float>) -> (llama_token, Float) {
         var best = 0
         var maxLogit = logits[0]
@@ -120,7 +115,6 @@ final class LlamaRunner {
         return (llama_token(best), 1 / sum)
     }
 
-    /// あるトークンの確率。
     func probability(of token: llama_token, in logits: UnsafeMutablePointer<Float>) -> Float {
         var maxLogit = logits[0]
         for i in 1..<nVocab where logits[i] > maxLogit { maxLogit = logits[i] }
@@ -129,7 +123,6 @@ final class LlamaRunner {
         return exp(logits[Int(token)] - maxLogit) / sum
     }
 
-    /// 確率の高い順に k 個のトークンと、その確率。
     func top(_ logits: UnsafeMutablePointer<Float>, count k: Int) -> [(llama_token, Float)] {
         var maxLogit = logits[0]
         for i in 1..<nVocab where logits[i] > maxLogit { maxLogit = logits[i] }
