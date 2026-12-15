@@ -110,7 +110,7 @@ case "typo":
         times.append(ms { found = detector.detect(line) })
         if !found.isEmpty { flagged += 1 }
         if args.contains("--ranges") {
-            print(found.map { "\($0.range.lowerBound)-\($0.range.upperBound):\($0.label.rawValue)" }.joined(separator: " "))
+            print(found.map { "\($0.characterRange.lowerBound)-\($0.characterRange.upperBound):\($0.label.rawValue)" }.joined(separator: " "))
             continue
         }
         let marks = found.map { "\($0.text):\($0.label.rawValue)(\(String(format: "%.2f", $0.probability)))" }

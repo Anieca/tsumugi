@@ -11,7 +11,7 @@ enum GrammarEval {
     ///   inject <行> <仕込みの種類> <仕込み> - - none
     static func run(path: String, model: ZenzModel, inject: Bool, detector: TypoDetector? = nil, union: Bool = false) throws {
         let checker = GrammarChecker(scorer: model)
-        if let detector { checker.siteFinder = { detector.detect($0).map(\.range) } }
+        if let detector { checker.siteFinder = { detector.detect($0).map(\.characterRange) } }
         checker.alsoUseSuspicion = union
         // TSUMUGI_PLANT_ONLY=1: 仕込んだ文だけを出す (採点しない)。誤字検出モデル単体の計測用
         let dumpOnly = ProcessInfo.processInfo.environment["TSUMUGI_PLANT_ONLY"] == "1"

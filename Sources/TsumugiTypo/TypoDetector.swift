@@ -2,36 +2,30 @@ import CoreML
 import Foundation
 import TsumugiCore
 
-/// 誤字脱字を見つけるモデル (sbintuitions/ja-typo-detector-modernbert-ja-base-*、MIT) を Core ML で動かす。
-///
-/// 文の各トークンに「誤りなし / 脱字 / 衍字 / 誤変換 / 誤字 / 転字 …」のどれかを付ける。直した文は出さない。
-/// 直しの案は zenz とラティスで作る前提で、ここは「どこが、どんな種類の誤りらしいか」だけを返す。
-/// モデルは `Tools/convert_typo_detector.py` で変換する (入力は長さ 128 に詰めたトークン列)。
+// 外部: sbintuitions/ja-typo-detector-modernbert-ja-base-* (MIT) を Tools/convert_typo_detector.py で Core ML に変換したもの。トークンごとに誤りの種類を付ける
 public final class TypoDetector {
+    // 外部: 生の値はモデルの metadata の labels に合わせる
     public enum Label: String, CaseIterable {
         case ok = "OK"
-        case deletion                              // 脱字 (1 文字の抜け)
-        case insertionA = "insertion_a"            // 余分な 1 文字
-        case insertionB = "insertion_b"            // 直前と同じ並びの繰り返し
-        case kanjiConversionA = "kanji-conversion_a" // 同じ読みの漢字の取り違え
-        case kanjiConversionB = "kanji-conversion_b" // 近い読みの漢字の取り違え
-        case substitution                          // 1 文字の入れ替え
-        case transposition                         // 隣どうしの入れ替え
+        case missingCharacter = "deletion"
+        case extraCharacter = "insertion_a"
+        case repeatedSequence = "insertion_b"
+        case sameReadingKanji = "kanji-conversion_a"
+        case similarReadingKanji = "kanji-conversion_b"
+        case substitutedCharacter = "substitution"
+        case swappedNeighbors = "transposition"
         case others
     }
 
-    /// 誤りらしいトークン 1 つ。
     public struct Finding: Equatable {
-        /// 文章での位置 (Character で数える)。
-        public var range: Range<Int>
+        public var characterRange: Range<Int>
         public var text: String
         public var label: Label
-        /// そのラベルの確率。
         public var probability: Float
-        /// 「誤りなし」の確率。
         public var okProbability: Float
     }
 
+    // 外部: モデルの入力長。先頭と末尾の特殊トークンを含む
     public static let length = 128
 
     private let model: MLModel
@@ -41,7 +35,6 @@ public final class TypoDetector {
     private let mask: MLMultiArray
     private let lock = NSLock()
 
-    /// - Parameter directory: `TypoDetector.mlpackage` (または変換済みの `.mlmodelc`) と `tokenizer.json` のあるフォルダ。
     public init?(directory: URL, computeUnits: MLComputeUnits = .all) {
         let compiled = directory.appendingPathComponent("TypoDetector.mlmodelc")
         let package = directory.appendingPathComponent("TypoDetector.mlpackage")
@@ -66,8 +59,6 @@ public final class TypoDetector {
         labels = (names ?? Label.allCases.map(\.rawValue)).map { Label(rawValue: $0) ?? .others }
     }
 
-    /// 文の各トークンを判定し、「誤りなし」以外になったものを返す。
-    /// 長すぎる文 (126 トークン超) は末尾の 126 トークンだけを見る。
     public func detect(_ text: String) -> [Finding] {
         let all = tokenizer.encode(text)
         let tokens = Array(all.suffix(Self.length - 2))
@@ -88,24 +79,35 @@ public final class TypoDetector {
               let out = try? model.prediction(from: input),
               let probs = out.featureValue(for: "probs")?.multiArrayValue else { return [] }
 
-        // スカラー値の位置 → Character の位置
-        var charIndex: [Int] = []
-        for (c, ch) in text.enumerated() { for _ in ch.unicodeScalars { charIndex.append(c) } }
-        charIndex.append(text.count)
-        let chars = Array(text)
         let k = labels.count
-        // 出力は float16 で、行の端が詰められていないことがある。添字は 3 次元のまま渡す
+        // 外部: Core ML の出力は float16 で、行の端が詰められていないことがある。添字は 3 次元のまま渡す
         func p(_ pos: Int, _ label: Int) -> Float { probs[[0, NSNumber(value: pos), NSNumber(value: label)]].floatValue }
+        return Self.findings(tokens, in: text) { i in
+            var best = 0
+            for l in 1..<k where p(i + 1, l) > p(i + 1, best) { best = l }
+            return best == 0 ? nil : Judgement(label: labels[best], probability: p(i + 1, best), okProbability: p(i + 1, 0))
+        }
+    }
 
+    struct Judgement {
+        var label: Label
+        var probability: Float
+        var okProbability: Float
+    }
+
+    static func findings(_ tokens: [UnigramTokenizer.Token], in text: String, judge: (Int) -> Judgement?) -> [Finding] {
+        var characterAt: [Int] = []
+        for (c, ch) in text.enumerated() { for _ in ch.unicodeScalars { characterAt.append(c) } }
+        characterAt.append(text.count)
+        let chars = Array(text)
         var found: [Finding] = []
         for (i, t) in tokens.enumerated() {
-            var bestLabel = 0
-            for l in 1..<k where p(i + 1, l) > p(i + 1, bestLabel) { bestLabel = l }
-            guard bestLabel != 0 else { continue }
-            let range = charIndex[t.range.lowerBound]..<max(charIndex[t.range.lowerBound] + 1, charIndex[t.range.upperBound])
-            if let last = found.last, last.range == range { continue }   // バイト列に分けた同じ文字
-            found.append(Finding(range: range, text: String(chars[range]), label: labels[bestLabel],
-                                 probability: p(i + 1, bestLabel), okProbability: p(i + 1, 0)))
+            guard let j = judge(i) else { continue }
+            let lower = characterAt[t.scalarRange.lowerBound]
+            let range = lower..<max(lower + 1, characterAt[t.scalarRange.upperBound])
+            if found.last?.characterRange == range { continue }
+            found.append(Finding(characterRange: range, text: String(chars[range]), label: j.label,
+                                 probability: j.probability, okProbability: j.okProbability))
         }
         return found
     }
