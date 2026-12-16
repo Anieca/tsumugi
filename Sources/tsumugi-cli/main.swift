@@ -3,17 +3,41 @@ import TsumugiCore
 import TsumugiLLM
 import TsumugiTypo
 
-// 開発用 CLI。変換エンジンと LLM を端末から試す。
-//   tsumugi-cli convert <読み>...        辞書だけで変換 (上位 5 件)
-//   tsumugi-cli llm <読み> [左文脈]      LLM で変換し、ラティスで検証
-//   tsumugi-cli predict <読みの頭> [左文脈]  続きの予測 (生の出力と確率)
-//   tsumugi-cli type <ローマ字>          セッションに打鍵を流す (<pick:表記> でその候補まで送る)
-//   tsumugi-cli keys [コーパス]          コーパスの読みを英字だけの打鍵列にする
-//   tsumugi-cli eval [-v] [コーパス]     先読みの省打鍵率と的中率を測る
-//   tsumugi-cli proofread <ファイル>     確定済みの文を読み直して直しの提案を出す
-//   tsumugi-cli score text|kana [-v] <文>...  文の自然さ (対数確率) を出す
-//   tsumugi-cli grammar [--inject] [--typo] <ファイル>  書き損じの候補を出す (--typo: 疑う場所を誤字検出モデルで決める)
-//   tsumugi-cli typo [--ids|--ranges] <ファイル>   誤字検出モデルで、1 行 1 文の誤りらしい箇所を出す
+let usage = """
+    開発用 CLI。変換エンジンと LLM を端末から試す。
+      tsumugi-cli convert <読み>...                 辞書だけで変換 (上位 5 件)
+      tsumugi-cli llm <読み> [左文脈]               LLM で変換し、ラティスで検証
+      tsumugi-cli predict <読みの頭> [左文脈]       続きの予測 (生の出力と確率)
+      tsumugi-cli type <打鍵>...                    セッションに打鍵を流す
+          打鍵はローマ字か <space> <enter> <tab> <esc> <bs> <left> <right> <s-left> <s-right> <kata> <hira> <latin> <up> <down>
+          <pick:表記> 候補選択中にその表記の候補まで Space で送る。自動の空白と先頭の空白の印 ␣ は比べない。なければ終了コード 1
+      tsumugi-cli keys [コーパス]                   コーパスの読みを、句読点で区切った英字だけの打鍵列にする
+      tsumugi-cli eval [-v] [--json] [コーパス]     先読みの省打鍵率と的中率を測る
+      tsumugi-cli proofread [--inject] <ファイル>   1 行 1 文の確定済みの文を読み直して直しの提案を出す
+          --inject: 同音の取り違えを仕込み、見つけられるかを測る (しきい値を決める用)
+      tsumugi-cli score text|kana [-v] <文>...      文の自然さ (対数確率) を出す。-v でトークンごと
+      tsumugi-cli grammar [--inject] [--typo|--typo-union] <ファイル>  書き損じの候補を出す
+          --typo: 疑う場所を誤字検出モデルで決める。--typo-union: 今までの疑い方と合わせる
+      tsumugi-cli typo [--ids|--ranges] <ファイル>  誤字検出モデルで、1 行 1 文の誤りらしい箇所を出す
+          --ids: トークン ID だけを出す (Python のトークナイザとの照合用)
+      tsumugi-cli spacing <ファイル>...             半角と日本語の境目の空白を抜いて入れ直し、元の書き方と比べる
+      tsumugi-cli learn-words <ファイル>...         日本語を含む行の英単語を語彙に読み込む (保存するのは単語と回数だけ)
+      tsumugi-cli plan <打鍵列>...                  英字とかなの切り分けを見る (保存済みの語彙を使う)
+      tsumugi-cli mixed [-v] <評価する文> <語彙を学ぶ文>...  英字まじりの入力の計測
+      tsumugi-cli insights [データの場所]           入力記録を集計して build/insights に出す
+      tsumugi-cli longform [--llm] [--no-learn]     Tools/eval/longform.py から呼ぶ
+      tsumugi-cli quality                           Tools/eval/quality.py から呼ぶ
+    環境変数:
+      TSUMUGI_DICT, TSUMUGI_MODEL, TSUMUGI_TYPO_MODEL  辞書・LLM・誤字検出モデルの場所
+      TSUMUGI_GPU=1                    llm で GPU を使う
+      TSUMUGI_NO_LLM                   type と eval で LLM を使わない
+      TSUMUGI_USER_MODEL=<学習ファイルの写し>  type でその学習内容と保存済みの英単語を使う (学習は止めて書き換えない)
+      TSUMUGI_WORDS=notion,Tab         type でその語を知っているものとして英字まじりの入力を試す
+      TSUMUGI_NO_SPACING               type で自動の空白を入れない
+      TSUMUGI_EVAL_LEARN=1             eval で文書を順に書く 1 人の利用者を想定し、学習を持ち越す。warmup- で始まる文書は打つだけで数えない
+      TSUMUGI_NO_HABIT                 eval で読みの傾向を使わない
+      TSUMUGI_TOKEN_P, TSUMUGI_TOTAL_P eval の先読みのしきい値
+    """
 
 let args = Array(CommandLine.arguments.dropFirst())
 let root = FileManager.default.currentDirectoryPath
@@ -26,9 +50,9 @@ func ms(_ body: () -> Void) -> Double {
     return Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
 }
 
-guard let cmd = args.first else {
-    print("usage: tsumugi-cli convert|llm|predict|type|eval ...")
-    exit(1)
+guard let cmd = args.first, !["help", "-h", "--help"].contains(cmd) else {
+    print(usage, terminator: "")
+    exit(args.isEmpty ? 1 : 0)
 }
 let dict = try SystemDictionary(url: URL(fileURLWithPath: dictPath))
 let converter = Converter(dictionary: dict)
@@ -58,7 +82,6 @@ case "llm":
     }
     print("dict: " + (converter.convert(reading).first.map(describe) ?? "nil"))
 case "score":
-    // 例: tsumugi-cli score text|kana <文>...   文ごとの自然さ (対数確率) を出す。-v でトークンごと。
     guard let model = ZenzModel(path: modelPath) else { fatalError("model load failed") }
     let verbose = args.contains("-v")
     let asReading = args[1] == "kana"
@@ -69,8 +92,6 @@ case "score":
         if verbose { print("      " + r.map { "\($0.0)(\(String(format: "%.2f", $0.1)))" }.joined(separator: " ")) }
     }
 case "proofread":
-    // 例: tsumugi-cli proofread <1 行 1 文のファイル>   確定済みの文を読み直して直しの提案を出す
-    //     --inject を付けると、同音の取り違えを仕込んで見つけられるかを測る (しきい値を決める用)
     guard let model = ZenzModel(path: modelPath) else { fatalError("model load failed") }
     if args.contains("--inject") {
         try ProofreadEval.inject(path: args[1], model: model, converter: converter)
@@ -78,8 +99,6 @@ case "proofread":
         try ProofreadEval.run(path: args[1], model: model, converter: converter)
     }
 case "grammar":
-    // 試作の計測: tsumugi-cli grammar [--inject] <1 行 1 文のファイル>   書き損じの候補を出す
-    //     --typo を付けると、疑う場所を誤字検出モデルで決める (--typo-union: 今までの疑い方と合わせる)
     guard let model = ZenzModel(path: modelPath) else { fatalError("model load failed") }
     var detector: TypoDetector?
     if args.contains("--typo") || args.contains("--typo-union") {
@@ -89,8 +108,6 @@ case "grammar":
     }
     try GrammarEval.run(path: args.dropFirst().first { !$0.hasPrefix("--") }!, model: model, inject: args.contains("--inject"), detector: detector, union: args.contains("--typo-union"))
 case "typo":
-    // 試作: tsumugi-cli typo [--ids] <1 行 1 文のファイル>   誤字検出モデル (Core ML) で誤りらしい箇所を出す
-    //     --ids はトークン ID だけを出す (Python のトークナイザとの照合用)
     let dir = ProcessInfo.processInfo.environment["TSUMUGI_TYPO_MODEL"] ?? root + "/vendor/models/typo-detector"
     let path = args.dropFirst().first { !$0.hasPrefix("--") }!
     let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init).filter { !$0.isEmpty }
@@ -121,16 +138,18 @@ case "typo":
         FileHandle.standardError.write("\(lines.count) 文中 \(flagged) 文に指摘  時間 (ms): 中央 \(String(format: "%.1f", times[times.count / 2]))  90% \(String(format: "%.1f", times[times.count * 9 / 10]))  最大 \(String(format: "%.1f", times.last!))\n".data(using: .utf8)!)
     }
 case "spacing":
-    // 計測: tsumugi-cli spacing <文章のファイル>...   半角と日本語の境目の空白を抜いて入れ直し、元の書き方と比べる
     var same = 0, added = 0, missed = 0
     for path in args.dropFirst() {
         for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {
             let chars = Array(line)
-            // 日本語と半角の文字にはさまれた空白 1 つだけを抜く
-            var stripped: [Character] = [], gaps = Set<Int>()   // gaps: stripped での位置 (その直前に空白があった)
+            func isSingleSpaceBetweenScripts(_ i: Int) -> Bool {
+                guard chars[i] == " ", i > 0, i + 1 < chars.count else { return false }
+                let before = chars[i - 1], after = chars[i + 1]
+                return before != " " && after != " " && before.isASCII != after.isASCII
+            }
+            var stripped: [Character] = [], strippedIndicesAfterSpace = Set<Int>()
             for (i, c) in chars.enumerated() {
-                if c == " ", i > 0, i + 1 < chars.count, chars[i - 1] != " ", chars[i + 1] != " ",
-                   chars[i - 1].isASCII != chars[i + 1].isASCII { gaps.insert(stripped.count); continue }
+                if isSingleSpaceBetweenScripts(i) { strippedIndicesAfterSpace.insert(stripped.count); continue }
                 stripped.append(c)
             }
             let out = Array(Spacing.spaced(String(stripped)))
@@ -140,15 +159,13 @@ case "spacing":
                 if j < out.count, out[j] == " ", stripped[k] != " " { got = true; j += 1 }
                 j += 1
                 guard k > 0, stripped[k - 1].isASCII != stripped[k].isASCII, stripped[k] != " ", stripped[k - 1] != " " else { continue }
-                let want = gaps.contains(k)
+                let want = strippedIndicesAfterSpace.contains(k)
                 if want == got { same += 1 } else if got { added += 1 } else { missed += 1 }
             }
         }
     }
     print("境目 \(same + added + missed) か所: 元と同じ \(same)  元にない空白を入れた \(added)  元にある空白を入れなかった \(missed)")
 case "learn-words":
-    // 例: tsumugi-cli learn-words <文章のファイル>...   自分が書いた文章から英単語の語彙を読み込む
-    //     日本語を含む行に出てくる英単語だけを数え、単語と回数だけを保存する (文章は保存しない)
     let lexicon = LatinLexicon(fileURL: LatinLexicon.defaultURL())
     let before = lexicon.count
     for path in args.dropFirst() {
@@ -161,14 +178,12 @@ case "learn-words":
     lexicon.save()
     print("語彙 \(before) → \(lexicon.count) 語  (\(LatinLexicon.defaultURL().path))")
 case "plan":
-    // 例: tsumugi-cli plan <打鍵列>...   英字とかなの切り分けを見る (語彙は保存済みのものを使う)
     let seg = MixedSegmenter(converter: converter, lexicon: LatinLexicon(fileURL: LatinLexicon.defaultURL()))
     for raw in args.dropFirst() {
         let p = seg.plan(raw: raw, final: true)
         print(raw, "→", p.map { $0.pieces.map { ($0.isEnglish ? "[" + $0.text + "]" : $0.text) }.joined(separator: " ") } ?? "(英字なし)")
     }
 case "mixed":
-    // 試作の計測: tsumugi-cli mixed [-v] <評価する文> <語彙を学ぶ文>...
     let rest = args.dropFirst().filter { $0 != "-v" }
     try MixedEval.run(train: Array(rest.dropFirst()), test: rest[0], converter: converter, verbose: args.contains("-v"))
 case "predict":
@@ -181,10 +196,8 @@ case "predict":
     let p = model.predict(readingPrefix: prefix, leftContext: left, habit: nil) { false }
     print("predict:", p.map { "\($0.reading) → \($0.surface ?? "-")  conf=\($0.confidence)" } ?? "nil")
 case "type":
-    // 例: tsumugi-cli type "kyouhaiitenkidesune" "<space>" "<enter>"
     let useLLM = ProcessInfo.processInfo.environment["TSUMUGI_NO_LLM"] == nil
     let model = useLLM ? ZenzModel(path: modelPath) : nil
-    // TSUMUGI_USER_MODEL=<学習ファイルの写し> を渡すと、その学習内容と保存済みの英単語で試す (学習は止めるので書き換えない)
     let userPath = ProcessInfo.processInfo.environment["TSUMUGI_USER_MODEL"]
     let user = UserModel(fileURL: userPath.map { URL(fileURLWithPath: $0) })
     user.isPaused = userPath != nil
@@ -193,7 +206,6 @@ case "type":
     if userPath != nil {
         session.mixed = MixedSegmenter(converter: converter, lexicon: LatinLexicon(fileURL: LatinLexicon.defaultURL()))
     }
-    // TSUMUGI_WORDS=notion,Tab のように渡すと、その語を知っているものとして英字まじりの入力を試す
     if let words = ProcessInfo.processInfo.environment["TSUMUGI_WORDS"] {
         let lexicon = LatinLexicon(fileURL: nil)
         for w in words.split(separator: ",") { lexicon.learn(String(w), weight: 2) }
@@ -206,9 +218,8 @@ case "type":
         var line = "  [" + v.segments.enumerated().map { $0.offset == v.focus ? "【\($0.element)】" : $0.element }.joined(separator: "|") + "]"
         if let g = v.ghost { line += "   ⇥ \(g.text) (\(g.source))" }
         if !v.candidates.isEmpty { line += "   候補: " + v.candidates.prefix(9).enumerated().map { ($0.offset == v.candidateIndex ? "*" : "") + $0.element }.joined(separator: " ") }
-        // 最初のページより後ろにある英字の候補 (かなになった文節から英字へ戻すもの) は、位置を添えて出す
-        let later = v.candidates.enumerated().dropFirst(9).filter { $0.element.contains(where: { $0.isASCII && $0.isLetter }) }
-        if !later.isEmpty { line += "  … 全 \(v.candidates.count) 件、英字: " + later.map { "\($0.offset + 1)番目 \($0.element)" }.joined(separator: ", ") }
+        let latinBeyondFirstPage = v.candidates.enumerated().dropFirst(9).filter { $0.element.contains(where: { $0.isASCII && $0.isLetter }) }
+        if !latinBeyondFirstPage.isEmpty { line += "  … 全 \(v.candidates.count) 件、英字: " + latinBeyondFirstPage.map { "\($0.offset + 1)番目 \($0.element)" }.joined(separator: ", ") }
         print(line)
     }
     let named: [String: Key] = ["<space>": .space, "<enter>": .enter, "<tab>": .tab, "<esc>": .escape, "<bs>": .backspace,
@@ -216,8 +227,6 @@ case "type":
                                 "<kata>": .katakana, "<hira>": .hiragana, "<latin>": .latin, "<up>": .up, "<down>": .down]
     for token in args.dropFirst() {
         if token.hasPrefix("<pick:"), token.hasSuffix(">") {
-            // <pick:表記> 候補選択中に、その表記の候補まで Space で送る (見つからなければ終了コード 1)
-            // 自動で入る空白 (␣ は先頭の空白の印) は比べない
             func bare(_ t: String) -> String { t.filter { $0 != " " && $0 != "␣" } }
             let want = bare(String(token.dropFirst(6).dropLast()))
             func current() -> String? {
@@ -243,7 +252,6 @@ case "type":
         }
     }
 case "keys":
-    // 例: tsumugi-cli keys [コーパス]   コーパスの読みを、句読点で区切った英字だけの打鍵列にして 1 行ずつ出す
     let path = args.count > 1 ? args[1] : root + "/Tools/eval/corpus.tsv"
     for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
         let cols = line.split(separator: "\t")
@@ -264,7 +272,6 @@ case "longform":
 case "quality":
     try Quality.run(dictionary: dict, corpus: root + "/Tools/eval/corpus-habit.tsv")
 case "eval":
-    // 例: tsumugi-cli eval [-v] [コーパス]   先読みの省打鍵率と的中率
     let json = args.contains("--json")
     let rest = args.dropFirst().filter { $0 != "-v" && $0 != "--json" }
     let docs = try PredictionEval.load(rest.first ?? root + "/Tools/eval/corpus.tsv")
@@ -275,8 +282,6 @@ case "eval":
     var ev = PredictionEval()
     ev.verbose = !json && args.contains("-v")
     var total = PredictionEval.Tally()
-    // 学習つきの計測 (TSUMUGI_EVAL_LEARN=1): 1 人の利用者が文書を順に書いていく想定で、学習内容を持ち越す。
-    // 名前が warmup- で始まる文書は「これまでに書いた文章」として打つだけで、成績には数えない。
     let learns = env["TSUMUGI_EVAL_LEARN"] != nil
     let shared = UserModel(fileURL: nil)
     for doc in docs {
@@ -304,5 +309,6 @@ case "eval":
         print("合計".padding(toLength: 16, withPad: " ", startingAt: 0), total.line)
     }
 default:
-    print("unknown command")
+    FileHandle.standardError.write("unknown command: \(cmd)\n\(usage)".data(using: .utf8)!)
+    exit(1)
 }

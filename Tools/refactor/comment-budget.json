@@ -16,7 +16,6 @@
  "Sources/tsumugi-cli/Grammar.swift": 10,
  "Sources/tsumugi-cli/Mixed.swift": 7,
  "Sources/tsumugi-cli/Proofread.swift": 11,
- "Sources/tsumugi-cli/main.swift": 35,
  "Tests/TsumugiCoreTests/ComposerSpecTests.swift": 2,
  "Tests/TsumugiCoreTests/GrammarCheckerTests.swift": 4,
  "Tests/TsumugiCoreTests/ProofreaderTests.swift": 15,
