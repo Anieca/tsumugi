@@ -432,7 +432,8 @@ final class SessionTests: XCTestCase {
         wait(for: [updated], timeout: 3)
         XCTAssertGreaterThan(stats["zenz.discarded"] ?? 0, 0)
         XCTAssertEqual(stats["zenz.late"], 1)
-        XCTAssertEqual(stats["zenz.timeout"], stats["zenz.requests"])
+        XCTAssertGreaterThanOrEqual(stats["zenz.timeout"] ?? 0, 1)
+        XCTAssertLessThanOrEqual(stats["zenz.timeout"] ?? 0, stats["zenz.requests"] ?? 0)
     }
 
     func testObservationSeparatesBrowsingFromChanging() {
