@@ -13,17 +13,29 @@ let usage = """
           <pick:表記> 候補選択中にその表記の候補まで Space で送る。自動の空白と先頭の空白の印 ␣ は比べない。なければ終了コード 1
       tsumugi-cli keys [コーパス]                   コーパスの読みを、句読点で区切った英字だけの打鍵列にする
       tsumugi-cli eval [-v] [--json] [コーパス]     先読みの省打鍵率と的中率を測る
-      tsumugi-cli proofread [--inject] <ファイル>   1 行 1 文の確定済みの文を読み直して直しの提案を出す
-          --inject: 同音の取り違えを仕込み、見つけられるかを測る (しきい値を決める用)
+          文書を頭から打ち、正しい先読みが 3 打鍵以上省けるときに Tab で受け入れる利用者を模す。
+          先読みを見るのは打鍵のたびと確定直後。読み違いでも、正しい頭だけで 3 打鍵以上省けたものは「頭は使える」に数える
+      tsumugi-cli proofread [--inject] <ファイル>   1 行 1 文の確定済みの文を順に書く想定で、直しの提案を出す
+          出力: 行番号 <TAB> 確からしさの伸び <TAB> 直す前 <TAB> 直した後。1 文に複数あれば直したものとして続けて探す
+          --inject: 各行の文末のかな・漢字の並びにある語を、同じ品詞のよく使われる同音語に 1 つ差し替え、
+            見つけて元に戻せるかを測る (しきい値を決める用)。しきい値で絞る前の候補をすべて出す:
+            clean  <行> <伸び> <自然さの伸び> <直す前→直した後>   手を加えていない文への候補 (出れば誤提案)
+            inject <行> <仕込み> <伸び> <自然さの伸び> <ok|ng>     仕込んだ文への候補 (ok は元の文に戻る)
+            inject <行> <仕込み> - - none                          候補なし
       tsumugi-cli score text|kana [-v] <文>...      文の自然さ (対数確率) を出す。-v でトークンごと
       tsumugi-cli grammar [--inject] [--typo|--typo-union] <ファイル>  書き損じの候補を出す
           --typo: 疑う場所を誤字検出モデルで決める。--typo-union: 今までの疑い方と合わせる
+          --inject: 8 文字以上の文に、助詞の重複・助詞の取り違え・ひらがなの脱字・2〜4 文字の繰り返しを 1 つずつ仕込む
+            clean  <行> <種類> <伸び> <直す前→直した後>                  手を加えていない文への候補 (伸び 2 以上)
+            inject <行> <仕込みの種類> <仕込み> <種類> <伸び> <ok|ng> <直す前→直した後>  仕込んだ文への候補 (伸び 3 以上)
+            inject <行> <仕込みの種類> <仕込み> - - none                 候補なし
       tsumugi-cli typo [--ids|--ranges] <ファイル>  誤字検出モデルで、1 行 1 文の誤りらしい箇所を出す
           --ids: トークン ID だけを出す (Python のトークナイザとの照合用)
       tsumugi-cli spacing <ファイル>...             半角と日本語の境目の空白を抜いて入れ直し、元の書き方と比べる
       tsumugi-cli learn-words <ファイル>...         日本語を含む行の英単語を語彙に読み込む (保存するのは単語と回数だけ)
       tsumugi-cli plan <打鍵列>...                  英字とかなの切り分けを見る (保存済みの語彙を使う)
-      tsumugi-cli mixed [-v] <評価する文> <語彙を学ぶ文>...  英字まじりの入力の計測
+      tsumugi-cli mixed [-v] <評価する文> <語彙を学ぶ文>...  英字まじりの入力の計測 (試作)
+          評価する文を空白なしのローマ字の打鍵列に戻し (英単語どうしの空白は打つ)、英字とかなに切り分け直せるかを数える
       tsumugi-cli insights [データの場所]           入力記録を集計して build/insights に出す
       tsumugi-cli longform [--llm] [--no-learn]     Tools/eval/longform.py から呼ぶ
       tsumugi-cli quality                           Tools/eval/quality.py から呼ぶ
@@ -37,6 +49,11 @@ let usage = """
       TSUMUGI_EVAL_LEARN=1             eval で文書を順に書く 1 人の利用者を想定し、学習を持ち越す。warmup- で始まる文書は打つだけで数えない
       TSUMUGI_NO_HABIT                 eval で読みの傾向を使わない
       TSUMUGI_TOKEN_P, TSUMUGI_TOTAL_P eval の先読みのしきい値
+      TSUMUGI_PROOF_GAIN, TSUMUGI_PROOF_TEXT  proofread の提案のしきい値 (確からしさの伸び・自然さの伸び)
+      TSUMUGI_PLANT_ONLY=1             grammar で仕込んだ文だけを採点せずに出す (誤字検出モデル単体の計測用)
+      MX_NOSYS                         mixed で同梱の英単語を使わない
+      MX_LOWER                         mixed で英単語を小文字にして打つ
+      MX_PREFIX                        mixed で日本語だけの句を 1 打鍵ずつ進め、途中で英字が出る回数も数える
     """
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -170,7 +187,7 @@ case "learn-words":
     let before = lexicon.count
     for path in args.dropFirst() {
         for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {
-            for chunk in MixedEval.chunks(String(line)) where chunk.contains(where: { MixedEval.isJa($0.first!) }) {
+            for chunk in MixedEval.chunksBetweenSymbols(String(line)) where chunk.contains(where: { MixedEval.isJa($0.first!) }) {
                 for w in chunk where MixedEval.isLetter(w.first!) { lexicon.learn(w) }
             }
         }

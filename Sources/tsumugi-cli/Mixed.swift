@@ -1,8 +1,6 @@
 import Foundation
 import TsumugiCore
 
-/// 試作: 日本語モードのまま、切り替えなしで英単語を打てるかの計測。
-/// 過去の文を「空白なし・小文字のローマ字の打鍵列」に戻し、英字の区間とかなの区間に切り分け直せるかを数える。
 enum MixedEval {
     struct Span: Hashable { var lo: Int; var hi: Int }
 
@@ -12,21 +10,23 @@ enum MixedEval {
         return (0x3041...0x309F).contains(v) || (0x30A0...0x30FF).contains(v) || (0x4E00...0x9FFF).contains(v) || v == 0x3005
     }
 
-    /// 文を、日本語・英単語・空白だけでできた塊に分ける。
-    static func chunks(_ line: String) -> [[String]] {
+    enum Script { case japanese, latin }
+
+    static func script(of c: Character) -> Script? { isJa(c) ? .japanese : isLetter(c) ? .latin : nil }
+
+    static func chunksBetweenSymbols(_ line: String) -> [[String]] {
         var out: [[String]] = []
         var cur: [String] = []
         var tok = ""
-        var kind = 0   // 1 日本語 2 英字
-        func endTok() { if !tok.isEmpty { cur.append(tok); tok = "" }; kind = 0 }
+        var tokScript: Script?
+        func endTok() { if !tok.isEmpty { cur.append(tok); tok = "" }; tokScript = nil }
         func endChunk() { endTok(); if !cur.isEmpty { out.append(cur); cur = [] } }
         for c in line {
-            let k = isJa(c) ? 1 : isLetter(c) ? 2 : 0
-            if k == 0 {
+            guard let k = script(of: c) else {
                 if c == " " { endTok() } else { endChunk() }
                 continue
             }
-            if k != kind { endTok(); kind = k }
+            if k != tokScript { endTok(); tokScript = k }
             tok.append(c)
         }
         endChunk()
@@ -41,7 +41,7 @@ enum MixedEval {
         let keepCase = env["MX_LOWER"] == nil
         for path in train {
             for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {
-                for chunk in chunks(String(line)) {
+                for chunk in chunksBetweenSymbols(String(line)) {
                     for w in chunk where isLetter(w.first!) { lexicon.learn(w) }
                 }
             }
@@ -49,29 +49,28 @@ enum MixedEval {
         var prefixes = 0, prefixBad = 0
         var mixed = 0, mixedOK = 0, caseOK = 0, ja = 0, jaOK = 0, words = 0, wordsOK = 0, unseen = 0, unseenOK = 0, skipped = 0
         for line in try String(contentsOfFile: test, encoding: .utf8).split(separator: "\n") {
-            for chunk in chunks(String(line)) {
+            for chunk in chunksBetweenSymbols(String(line)) {
                 guard chunk.contains(where: { isJa($0.first!) }) else { continue }
                 var raw = ""
                 var gold: [Span] = []
                 var ok = true
-                var prevEng = false
+                var previousWasEnglish = false
                 for tok in chunk {
                     if isLetter(tok.first!) {
-                        if prevEng { raw += " " }   // 英単語どうしの空白は打つものとする
+                        if previousWasEnglish { raw += " " }
                         gold.append(Span(lo: raw.count, hi: raw.count + tok.count))
                         raw += keepCase ? tok : tok.lowercased()
-                        prevEng = true
+                        previousWasEnglish = true
                     } else {
                         let reading = Proofreader.reading(of: tok)
                         guard !reading.isEmpty, reading.allSatisfy({ c in c.unicodeScalars.first.map { (0x3041...0x3096).contains($0.value) || $0.value == 0x30FC } ?? false }) else { ok = false; break }
                         let keys = Romaji.keys(for: reading)
                         guard keys.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-") }) else { ok = false; break }
                         raw += keys
-                        prevEng = false
+                        previousWasEnglish = false
                     }
                 }
                 guard ok, raw.count <= 80 else { skipped += 1; continue }
-                // 空白で区切られた部分ごとに切り分ける
                 var sys: [Span] = []
                 var forms: [Span: String] = [:]
                 var offset = 0
@@ -90,7 +89,6 @@ enum MixedEval {
                 let r = Array(raw)
                 func word(_ s: Span) -> String { String(r[s.lo..<s.hi]) }
                 if gold.isEmpty, env["MX_PREFIX"] != nil {
-                    // 打っている途中の見え方: 日本語だけの句を 1 打鍵ずつ進め、途中で英字が出る回数を数える
                     for k in 1...r.count {
                         prefixes += 1
                         if let p = seg.plan(raw: String(r[..<k])) {
