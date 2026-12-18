@@ -22,6 +22,9 @@ fi
 other=$(git status --porcelain --untracked-files=no | grep -v -E '^.. (CHANGELOG.md|docs/)' || true)
 [ -z "$other" ] || { echo "CHANGELOG・docs 以外の変更が残っている (先にコミットすること):"; echo "$other"; exit 1; }
 git rev-parse -q --verify "refs/tags/v$V" >/dev/null && { echo "タグ v$V はもうある"; exit 1; }
+# CHANGELOG の各版にリリースノートの記事があるか。--cloud でも流れる (版のコミットを CI で落とさない)
+python3 -B Tools/release/test_notes.py 2>&1 | tail -3
+python3 -B Tools/release/test_notes.py >/dev/null 2>&1 || { echo "Tools/release/test_notes.py が通らない (CHANGELOG と docs/releases.html を直す)"; exit 1; }
 
 if [ -f build/quality/active ]; then
   [ "$CLOUD" = 0 ] || { echo "日次処理では Mac での評価が必要です"; exit 1; }
