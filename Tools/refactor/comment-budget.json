@@ -15,6 +15,5 @@
  "Tests/TsumugiCoreTests/ComposerSpecTests.swift": 2,
  "Tests/TsumugiCoreTests/GrammarCheckerTests.swift": 4,
  "Tests/TsumugiCoreTests/ProofreaderTests.swift": 15,
- "Tests/TsumugiCoreTests/SessionSpecTests.swift": 4,
- "Tests/TsumugiCoreTests/SessionTests.swift": 17
+ "Tests/TsumugiCoreTests/SessionSpecTests.swift": 4
 }

@@ -24,7 +24,7 @@ final class ProofreaderTests: XCTestCase {
     var proofreader: Proofreader!
 
     override func setUpWithError() throws {
-        let dict = try XCTUnwrap(SessionTests.dictionary, "build/system.dict がありません")
+        let dict = try XCTUnwrap(SessionTests.dictionary, SessionTests.missingDictionary)
         scorer = FakeScorer()
         proofreader = Proofreader(converter: Converter(dictionary: dict), scorer: scorer)
         // 「仕様率」は、文全体の読みで変換し直すと「使用率」になり、そのほうがはっきり確からしい

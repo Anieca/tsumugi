@@ -9,7 +9,7 @@ final class MixedTests: XCTestCase {
     var commits: [String] = []
 
     override func setUpWithError() throws {
-        let dict = try XCTUnwrap(SessionTests.dictionary, "build/system.dict がありません")
+        let dict = try XCTUnwrap(SessionTests.dictionary, SessionTests.missingDictionary)
         user = UserModel(fileURL: nil)
         let converter = Converter(dictionary: dict, userModel: user)
         lexicon = LatinLexicon(fileURL: nil)

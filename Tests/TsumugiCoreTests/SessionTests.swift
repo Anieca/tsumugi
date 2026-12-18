@@ -1,8 +1,8 @@
 import XCTest
 @testable import TsumugiCore
 
-/// 辞書を使う結合テスト。先に `make dict` で build/system.dict を作っておく。
 final class SessionTests: XCTestCase {
+    static let missingDictionary = "build/system.dict がありません。make dict で作れます"
     static let dictionary: SystemDictionary? = {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("build/system.dict")
@@ -15,7 +15,7 @@ final class SessionTests: XCTestCase {
     var clock = 1_000_000.0
 
     override func setUpWithError() throws {
-        let dict = try XCTUnwrap(Self.dictionary, "build/system.dict がありません")
+        let dict = try XCTUnwrap(Self.dictionary, Self.missingDictionary)
         user = UserModel(fileURL: nil)
         user.now = { [unowned self] in self.clock }
         session = Session(converter: Converter(dictionary: dict, userModel: user), userModel: user)
@@ -24,6 +24,29 @@ final class SessionTests: XCTestCase {
     }
 
     private func type(_ s: String) { for c in s { session.handle(.char(c)) } }
+
+    private func useNeural(_ llm: FakeNeural) {
+        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
+        session.runsNeuralInline = true
+        session.onCommit = { [unowned self] in self.commits.append($0) }
+    }
+
+    private func commitSecondCandidate(_ keys: String) -> (original: String, picked: String) {
+        type(keys)
+        let original = session.view.markedText
+        session.handle(.space)
+        session.handle(.space)
+        let picked = session.view.candidates[session.view.candidateIndex]
+        session.handle(.enter)
+        return (original, picked)
+    }
+
+    private func pick(_ surface: String) throws {
+        session.handle(.space)
+        let i = try XCTUnwrap(session.view.candidates.firstIndex(of: surface))
+        for _ in 0..<i { session.handle(.space) }
+        session.handle(.enter)
+    }
 
     func testConverter() throws {
         let c = Converter(dictionary: try XCTUnwrap(Self.dictionary))
@@ -74,16 +97,15 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.lastCommittedReading, "3けんかくにんしました")
     }
 
-    func testUnspacedFormIsSecondCandidate() {
+    func testUnspacedFormIsSecondCandidateAndIsNotLearned() {
         session.autoSpacing = true
         type("3kenn")
-        session.handle(.space)   // 候補を開く
+        session.handle(.space)
         XCTAssertEqual(Array(session.view.candidates.prefix(2)), ["3 件", "3件"])
-        session.handle(.space)   // 空けない形
+        session.handle(.space)
         XCTAssertEqual(session.view.markedText, "3件")
         session.handle(.enter)
         XCTAssertEqual(commits, ["3件"])
-        // 空白の有無だけの違いは、変換を選び直したことにしない
         XCTAssertTrue(user.learnedWords(reading: "3けん").isEmpty)
     }
 
@@ -136,7 +158,8 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(session.view.isComposing)
         type("kan")
         session.handle(.enter)
-        XCTAssertEqual(commits.last?.count, 1) // 「かん」が 1 語に変換される (末尾の n は「ん」)
+        XCTAssertEqual(session.lastCommittedReading, "かん")
+        XCTAssertEqual(commits.last?.count, 1)
     }
 
     func testCandidateSelectionLearns() {
@@ -167,40 +190,27 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(user.stats.words, 0)
     }
 
-    func testQuickRedoUnlearnsHastyChoice() {
-        type("kisya")
-        let original = session.view.markedText
-        session.handle(.space)
-        session.handle(.space)
-        let hasty = session.view.candidates[session.view.candidateIndex]
+    func testQuickRedoUnlearnsHastyChoice() throws {
+        let (original, hasty) = commitSecondCandidate("kisya")
         XCTAssertNotEqual(hasty, original)
-        session.handle(.enter)
         XCTAssertEqual(commits.last, hasty)
-
-        // 打ち直すと覚えた表記が出るので、元の表記を選び直す
         clock += 10
         type("kisya")
         XCTAssertEqual(session.view.markedText, hasty)
-        session.handle(.space)
-        let i = try! XCTUnwrap(session.view.candidates.firstIndex(of: original))
-        for _ in 0..<i { session.handle(.space) }
-        session.handle(.enter)
+        try pick(original)
         XCTAssertEqual(commits.last, original)
         XCTAssertFalse(user.learnedWords(reading: "きしゃ").contains { $0.word.surface == hasty })
+    }
 
-        // 時間が経ってから直したときは、前の選択も残す (気が変わっただけかもしれない)
-        type("kisya")
-        session.handle(.space)
-        let j = try! XCTUnwrap(session.view.candidates.firstIndex(of: hasty))
-        for _ in 0..<j { session.handle(.space) }
-        session.handle(.enter)
+    func testLateRedoKeepsEarlierChoice() throws {
+        let (original, earlier) = commitSecondCandidate("kisya")
+        XCTAssertNotEqual(earlier, original)
         clock += Session.redoWindow + 1
         type("kisya")
-        session.handle(.space)
-        let k = try! XCTUnwrap(session.view.candidates.firstIndex(of: original))
-        for _ in 0..<k { session.handle(.space) }
-        session.handle(.enter)
-        XCTAssertTrue(user.learnedWords(reading: "きしゃ").contains { $0.word.surface == hasty })
+        XCTAssertEqual(session.view.markedText, earlier)
+        try pick(original)
+        XCTAssertEqual(commits.last, original)
+        XCTAssertTrue(user.learnedWords(reading: "きしゃ").contains { $0.word.surface == earlier })
     }
 
     func testSegmentResizeAndEscape() {
@@ -223,8 +233,8 @@ final class SessionTests: XCTestCase {
     }
 
     func testSegmentResizeIsLearned() {
-        // 「ここでは|着物を」を「ここで|履物を」に区切り直して確定すると、次からその区切りで変換される
         type("kokodehakimonowonugu")
+        XCTAssertNotEqual(session.view.markedText, "ここで履物を脱ぐ")
         session.handle(.right)
         session.handle(.shiftLeft)
         XCTAssertEqual(session.view.segments.first, "ここで")
@@ -317,9 +327,8 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(session.isComposing)
     }
 
-    /// 1 文字の語を選んだことがあっても、その字ではじまる別の語を割らない (えいじ → 絵|維持 にしない)。
     func testShortLearnedWordDoesNotSplitLongerWords() throws {
-        let dict = try XCTUnwrap(SessionTests.dictionary, "build/system.dict がありません")
+        let dict = try XCTUnwrap(SessionTests.dictionary, Self.missingDictionary)
         let user = UserModel(fileURL: nil)
         user.learnChoice(reading: "え", surface: "絵", lid: 1851, rid: 1851, cost: 3658, topCost: 3488)
         let converter = Converter(dictionary: dict, userModel: user)
@@ -475,21 +484,33 @@ final class SessionTests: XCTestCase {
 
     func testAppContextIsUsedAsLeftContext() {
         let llm = FakeNeural()
-        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
-        session.runsNeuralInline = true
-        session.onCommit = { [unowned self] in self.commits.append($0) }
-        var document = "田中様\nお世話になっております。"
+        useNeural(llm)
+        let document = "田中様\nお世話になっております。"
         session.contextProvider = { document }
         type("kyou")
         XCTAssertEqual(llm.contexts.last, document)
-        // 入力先への反映が遅れても、いま確定した文字列は文脈に入る
+    }
+
+    func testOwnCommitJoinsContextBeforeAppReflectsIt() {
+        let llm = FakeNeural()
+        useNeural(llm)
+        let document = "田中様\nお世話になっております。"
+        session.contextProvider = { document }
+        type("kyou")
         session.handle(.enter)
         XCTAssertEqual(llm.contexts.last, document + commits[0])
-        // 文章を読めない入力先では、自分が確定した文字列をつないで文脈にする
-        document = ""
+    }
+
+    func testUnreadableAppUsesOwnCommitsAsContext() {
+        let llm = FakeNeural()
+        useNeural(llm)
+        let document = "田中様\nお世話になっております。"
+        session.contextProvider = { document }
+        type("kyou")
+        session.handle(.enter)
         session.contextProvider = { nil }
         type("ha")
-        XCTAssertEqual(llm.contexts.last, "田中様\nお世話になっております。" + commits[0])
+        XCTAssertEqual(llm.contexts.last, document + commits[0])
     }
 
     func testGhostDisappearsWhenRomajiDiverges() {
@@ -499,31 +520,41 @@ final class SessionTests: XCTestCase {
         session.runsNeuralInline = true
         type("siryou")
         XCTAssertEqual(session.view.ghost?.reading, "しりょうをてんぷ")
-        type("w")   // 「を」の打ちかけ。先読みどおりなので残す
+        let partOfWo = "w"
+        type(partOfWo)
         XCTAssertNotNil(session.view.ghost)
         session.handle(.backspace)
-        type("n")   // 「を」にはならない打ちかけ。すぐに消す
+        let neverWo = "n"
+        type(neverWo)
         XCTAssertNil(session.view.ghost)
     }
 
-    func testHabitLearnsReadingSequences() {
-        XCTAssertNil(user.habit(after: "つむぎか"))
+    private func recordGreetingTwice() {
         for _ in 0..<2 {
             user.recordReading("おせわになっております。", continues: false)
             user.recordReading("つむぎかぶしきがいしゃのいしいです。", continues: true)
         }
-        // 確定の区切りをまたいで、読みの並びとして覚えている
+    }
+
+    func testHabitSpansCommitBoundaries() {
+        XCTAssertNil(user.habit(after: "つむぎか"))
+        recordGreetingTwice()
         let h = user.habit(after: "なっております。")
         XCTAssertEqual(h?.next, ["つ": 1])
         XCTAssertGreaterThan(h?.weight ?? 0, 0.3)
         XCTAssertEqual(user.habit(after: "つむぎか")?.next, ["ぶ": 1])
-        // 別のまとまりの先頭とはつながない
+    }
+
+    func testHabitDoesNotLinkSeparateGroups() {
+        recordGreetingTwice()
         XCTAssertNil(user.habit(after: "いしいです。")?.next["お"])
         XCTAssertNil(user.habit(after: "つむ"))
-        // セッションは、確定した読みを書き癖として記録し、予測のときに LLM へ渡す
+    }
+
+    func testSessionPassesHabitToPrediction() {
+        recordGreetingTwice()
         let llm = FakeNeural()
-        session = Session(converter: Converter(dictionary: Self.dictionary!, userModel: user), userModel: user, neural: llm)
-        session.runsNeuralInline = true
+        useNeural(llm)
         type("osewaninatteorimasu.")
         session.handle(.enter)
         XCTAssertEqual(llm.habits.last??("")?.next, ["つ": 1])
@@ -562,7 +593,7 @@ final class SessionTests: XCTestCase {
     func testLatinModeFlushesPendingAndPassesThroughWhenIdle() {
         type("kan")
         session.setDirectInput(true)
-        XCTAssertFalse(session.view.markedText.contains("n"), session.view.markedText)  // 「かん」として変換される
+        XCTAssertFalse(session.view.markedText.contains("n"), session.view.markedText)
         session.handle(.backspace)
         session.handle(.backspace)
         XCTAssertFalse(session.isComposing)
