@@ -13,7 +13,5 @@
  "Sources/TsumugiUI/AssistPanel.swift": 14,
  "Sources/TsumugiUI/Engine.swift": 22,
  "Tests/TsumugiCoreTests/ComposerSpecTests.swift": 2,
- "Tests/TsumugiCoreTests/GrammarCheckerTests.swift": 4,
- "Tests/TsumugiCoreTests/ProofreaderTests.swift": 15,
  "Tests/TsumugiCoreTests/SessionSpecTests.swift": 4
 }
