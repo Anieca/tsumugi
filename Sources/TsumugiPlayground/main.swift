@@ -2,9 +2,13 @@ import AppKit
 import TsumugiCore
 import TsumugiUI
 
-// 入力メソッドとして登録しなくても、同じエンジン・同じ UI を 1 つのウインドウで試せる検証用アプリ。
-//   TsumugiPlayground                     ウインドウを開く
-//   TsumugiPlayground --snapshot <dir>    パネルの見た目を PNG に書き出して終了
+let usage = """
+使い方:
+  TsumugiPlayground                    入力メソッドとして登録せずに、同じエンジンと UI を 1 つのウインドウで試す
+  TsumugiPlayground --snapshot <dir>   候補リストと先読みのパネルを明暗 2 通りずつ PNG に書き出して終了する
+  TsumugiPlayground --demo <dir>       決まった打鍵を流し、場面ごとのウインドウとパネルを PNG に書き出して終了する
+  TsumugiPlayground --help             この使い方を出す (-h も同じ)
+"""
 
 final class EditorView: NSView {
     var session: Session?
@@ -30,7 +34,11 @@ final class EditorView: NSView {
             refresh()
             return
         }
-        // セッションが処理しなかったキーは、ふつうのテキスト欄と同じように扱う
+        editAsPlainTextField(event)
+        refresh()
+    }
+
+    private func editAsPlainTextField(_ event: NSEvent) {
         switch event.keyCode {
         case 36, 76: committed += "\n"
         case 51: if !committed.isEmpty { committed.removeLast() }
@@ -40,10 +48,8 @@ final class EditorView: NSView {
                 committed += s
             }
         }
-        refresh()
     }
 
-    /// 検証用: キーを直接流し込む。
     func feed(_ key: Key) {
         guard let session else { return }
         if !session.handle(key), case .char(let c) = key { committed.append(c) }
@@ -142,7 +148,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 検証用: 決まった打鍵を流し、各場面のスクリーンショットを撮って終了する。
     private func runDemo(_ editor: EditorView, dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let steps: [(String, [Key])] = [
@@ -174,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: next)
     }
 
-    /// 画面収録の権限なしで撮れるよう、ウインドウの中身とパネルを自前で 1 枚に合成する。
+    // 外部: ウインドウのスクリーンショットには画面収録の権限が要る。権限なしで撮れるよう、ウインドウの中身とパネルをそれぞれ自前で描いて 1 枚に合成する。
     private func capture(_ editor: EditorView, to path: String) {
         guard let rep = editor.bitmapImageRepForCachingDisplay(in: editor.bounds) else { return }
         editor.cacheDisplay(in: editor.bounds, to: rep)
@@ -182,9 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         image.lockFocus()
         rep.draw(in: editor.bounds)
         let dark = editor.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        if let pf = editor.panel.visibleFrame, let content = MainActor.assumeIsolated({ editor.panel.renderContent(dark: dark) }) {
-            let origin = editor.window!.convertFromScreen(pf).origin   // ウインドウ座標 (左下原点)
-            content.draw(in: NSRect(origin: origin, size: pf.size))
+        if let pf = editor.panel.visibleFrame, let content = MainActor.assumeIsolated({ editor.panel.renderVisibleContent(dark: dark) }) {
+            let originInWindow = editor.window!.convertFromScreen(pf).origin
+            content.draw(in: NSRect(origin: originInWindow, size: pf.size))
         }
         image.unlockFocus()
         if let tiff = image.tiffRepresentation, let out = NSBitmapImageRep(data: tiff) {
@@ -199,6 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
+    print(usage)
+    exit(0)
+}
 let app = NSApplication.shared
 if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.count > i + 1 {
     let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
@@ -207,8 +216,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.argum
         let cands = ["構成", "校正", "厚生", "公正", "後世", "更生", "恒星", "攻勢", "抗生", "こうせい", "コウセイ"]
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
-            AssistPanel.snapshot(.candidates(cands, selected: 1), dark: dark, to: dir.appendingPathComponent("candidates\(suffix).png"))
-            AssistPanel.snapshot(.ghost(Ghost(text: "ありがとうございます", reading: "ありがとうございます", source: .neural), typed: "ありがとうご"),
+            AssistPanel.writeSnapshotPNG(.candidates(cands, selected: 1), dark: dark, to: dir.appendingPathComponent("candidates\(suffix).png"))
+            AssistPanel.writeSnapshotPNG(.ghost(Ghost(text: "ありがとうございます", reading: "ありがとうございます", source: .neural), markedText: "ありがとうご"),
                                  dark: dark, to: dir.appendingPathComponent("ghost-neural\(suffix).png"))
         }
     }

@@ -334,7 +334,7 @@ final class TsumugiInputController: IMKInputController {
                     engine.noteShown(found)
                     let rect = self.caretRect(client)
                     ContextProbe.trace("直しを提案\t\(found.from.count) 字\tカーソルの位置 \(rect.map { "\(Int($0.minX)),\(Int($0.minY))" } ?? "不明")")
-                    assistPanel.show(.correction(from: found.from, to: found.to, keys: ["tab"]), at: rect)
+                    assistPanel.show(.correction(from: found.from, to: found.to, keysToApply: ["tab"]), at: rect)
                 }
             }
         }

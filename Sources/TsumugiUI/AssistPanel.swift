@@ -2,33 +2,32 @@ import AppKit
 import SwiftUI
 import TsumugiCore
 
-/// カーソルのそばに出す小さなパネルの中身。先読みのピルか、候補リストのどちらか。
 public enum AssistContent: Equatable {
     case hidden
-    /// typed: いま未確定で表示されている文字列 (先読みのうち、すでに打った部分を薄く見せる)
-    case ghost(Ghost, typed: String)
+    case ghost(Ghost, markedText: String)
     case candidates([String], selected: Int)
-    /// 確定済みの文章への直しの提案。keys は反映するキーの表示。
-    case correction(from: String, to: String, keys: [String])
-    /// ひとことの知らせ (直しを反映できなかったとき)。
+    case correction(from: String, to: String, keysToApply: [String])
     case notice(String)
 
     public init(view: SessionView) {
         if !view.candidates.isEmpty {
             self = .candidates(view.candidates, selected: view.candidateIndex)
         } else if let g = view.ghost {
-            self = .ghost(g, typed: view.markedText)
+            self = .ghost(g, markedText: view.markedText)
         } else {
             self = .hidden
         }
+    }
+
+    var isCandidateList: Bool {
+        if case .candidates = self { return true }
+        return false
     }
 }
 
 final class AssistModel: ObservableObject {
     @Published var content = AssistContent.hidden
 }
-
-// MARK: - SwiftUI
 
 private struct Keycap: View {
     let label: String
@@ -43,19 +42,18 @@ private struct Keycap: View {
     }
 }
 
-/// 先読み。打った部分は薄く、Tab で増える部分ははっきりと。
 struct GhostPill: View {
     let ghost: Ghost
-    let typed: String
+    let markedText: String
 
     var body: some View {
-        let shared = ghost.text.commonPrefix(with: typed)
-        let rest = String(ghost.text.dropFirst(shared.count))
+        let alreadyTyped = ghost.text.commonPrefix(with: markedText)
+        let addedByTab = String(ghost.text.dropFirst(alreadyTyped.count))
         HStack(spacing: 7) {
             Image(systemName: "sparkles")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(Color.accentColor)
-            (Text(shared).foregroundColor(.secondary) + Text(rest).foregroundColor(.primary))
+            (Text(alreadyTyped).foregroundColor(.secondary) + Text(addedByTab).foregroundColor(.primary))
                 .font(.system(size: 14))
                 .lineLimit(1)
             Keycap(label: "tab")
@@ -67,11 +65,10 @@ struct GhostPill: View {
     }
 }
 
-/// 直しの提案。直す前を薄く、直した後をはっきりと。
 struct CorrectionPill: View {
     let from: String
     let to: String
-    let keys: [String]
+    let keysToApply: [String]
 
     var body: some View {
         HStack(spacing: 7) {
@@ -89,7 +86,7 @@ struct CorrectionPill: View {
             Text(to)
                 .font(.system(size: 14))
                 .lineLimit(1)
-            ForEach(keys, id: \.self) { Keycap(label: $0) }
+            ForEach(keysToApply, id: \.self) { Keycap(label: $0) }
         }
         .padding(.leading, 9)
         .padding(.trailing, 7)
@@ -170,21 +167,18 @@ struct AssistRoot: View {
         switch model.content {
         case .hidden:
             EmptyView()
-        case .ghost(let g, let typed):
-            GhostPill(ghost: g, typed: typed)
+        case .ghost(let g, let markedText):
+            GhostPill(ghost: g, markedText: markedText)
         case .candidates(let items, let selected):
             CandidateList(items: items, selected: selected)
-        case .correction(let from, let to, let keys):
-            CorrectionPill(from: from, to: to, keys: keys)
+        case .correction(let from, let to, let keysToApply):
+            CorrectionPill(from: from, to: to, keysToApply: keysToApply)
         case .notice(let text):
             NoticePill(text: text)
         }
     }
 }
 
-// MARK: - パネル
-
-/// キーボードフォーカスを奪わずにカーソルのそばへ浮かぶパネル。
 public final class AssistPanel {
     private let panel: NSPanel
     private let model = AssistModel()
@@ -211,7 +205,6 @@ public final class AssistPanel {
         panel.contentView = effect
     }
 
-    /// - Parameter caret: 対象の文字位置の矩形 (スクリーン座標)。nil なら位置は変えない。
     public func show(_ content: AssistContent, at caret: NSRect?) {
         guard content != .hidden else {
             hide()
@@ -221,7 +214,7 @@ public final class AssistPanel {
         hosting.layoutSubtreeIfNeeded()
         let size = hosting.fittingSize
         hosting.frame = NSRect(origin: .zero, size: size)
-        if case .candidates = content {
+        if content.isCandidateList {
             effect.layer?.cornerRadius = 10
         } else {
             effect.layer?.cornerRadius = size.height / 2
@@ -233,7 +226,7 @@ public final class AssistPanel {
             let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             var x = caret.minX - 6
             var y = caret.minY - size.height - 5
-            if y < visible.minY { y = caret.maxY + 5 }   // 下に収まらなければ上へ
+            if y < visible.minY { y = caret.maxY + 5 }
             x = max(visible.minX + 4, min(x, visible.maxX - size.width - 4))
             origin = NSPoint(x: x, y: y)
         }
@@ -246,41 +239,33 @@ public final class AssistPanel {
         model.content = .hidden
     }
 
-    /// 検証用: いま表示中のパネルの位置 (スクリーン座標) と描画内容。
     public var visibleFrame: NSRect? { panel.isVisible ? panel.frame : nil }
 
-    /// 検証用: いま表示中の内容を、パネルと同じ形の画像として描く (画面収録の権限が不要)。
     @MainActor
-    public func renderContent(dark: Bool) -> NSImage? {
-        guard panel.isVisible else { return nil }
+    private static func framed(_ content: AssistContent, dark: Bool) -> some View {
         let m = AssistModel()
-        m.content = model.content
-        let isGhost: Bool
-        if case .candidates = model.content { isGhost = false } else { isGhost = true }
-        let shape = RoundedRectangle(cornerRadius: isGhost ? 14 : 10, style: .continuous)
-        let v = AssistRoot(model: m)
+        m.content = content
+        let shape = RoundedRectangle(cornerRadius: content.isCandidateList ? 10 : 14, style: .continuous)
+        return AssistRoot(model: m)
             .background(dark ? Color(white: 0.17) : Color(white: 0.97))
             .clipShape(shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+    }
+
+    @MainActor
+    public func renderVisibleContent(dark: Bool) -> NSImage? {
+        guard panel.isVisible else { return nil }
+        let v = Self.framed(model.content, dark: dark)
             .environment(\.colorScheme, dark ? .dark : .light)
         let r = ImageRenderer(content: v)
         r.scale = 2
         return r.nsImage
     }
 
-    /// 検証用: パネルの見た目を PNG に描き出す。
     @MainActor
-    public static func snapshot(_ content: AssistContent, dark: Bool, to url: URL) {
-        let m = AssistModel()
-        m.content = content
-        let isGhost: Bool
-        if case .candidates = content { isGhost = false } else { isGhost = true }
-        let bg = dark ? Color(white: 0.17) : Color(white: 0.97)
+    public static func writeSnapshotPNG(_ content: AssistContent, dark: Bool, to url: URL) {
         let page = dark ? Color(white: 0.08) : Color.white
-        let v = AssistRoot(model: m)
-            .background(bg)
-            .clipShape(RoundedRectangle(cornerRadius: isGhost ? 14 : 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: isGhost ? 14 : 10, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+        let v = framed(content, dark: dark)
             .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
             .padding(18)
             .background(page)
