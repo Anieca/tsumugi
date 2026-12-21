@@ -1,29 +1,25 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import TsumugiCore
 import TsumugiLLM
 
-/// 辞書・学習モデル・LLM をプロセス内で 1 つだけ持ち、セッションを作る。
 public final class Engine {
     public static let shared = Engine()
 
     public let userModel: UserModel
     public let converter: Converter?
-    /// 自分が書いたことのある英単語 (日本語モードのまま打った英単語を見分けるのに使う)。
     public let latinLexicon: LatinLexicon
     private var segmenter: MixedSegmenter?
     private let neural = NeuralProxy()
     private let defaults = UserDefaults.standard
+    private let storage: StorageOverride
 
     private init() {
         let env = ProcessInfo.processInfo.environment
-        // TSUMUGI_USER_MODEL=none でメモリ上のみ (検証用)、パス指定で別ファイル
-        switch env["TSUMUGI_USER_MODEL"] {
-        case "none"?: userModel = UserModel(fileURL: nil)
-        case let path?: userModel = UserModel(fileURL: URL(fileURLWithPath: path))
-        case nil: userModel = UserModel(fileURL: UserModel.defaultURL())
-        }
-        latinLexicon = LatinLexicon(fileURL: env["TSUMUGI_USER_MODEL"] == nil ? LatinLexicon.defaultURL() : nil)
+        storage = StorageOverride(env["TSUMUGI_USER_MODEL"])
+        userModel = UserModel(fileURL: storage.userModelURL)
+        latinLexicon = LatinLexicon(fileURL: storage.usesStandardFiles ? LatinLexicon.defaultURL() : nil)
         let dictURL = Self.locate(resource: "system", ext: "dict", env: env["TSUMUGI_DICT"], dev: "build/system.dict")
         if let dictURL, let dict = try? SystemDictionary(url: dictURL) {
             converter = Converter(dictionary: dict, userModel: userModel)
@@ -32,9 +28,7 @@ public final class Engine {
             NSLog("Tsumugi: 辞書が見つかりません")
         }
         segmenter = converter.map { MixedSegmenter(converter: $0, lexicon: latinLexicon) }
-        // 単語表は最初に使うときに読み込まれる。打鍵を待たせないよう、先に読んでおく
         userModel.isPaused = defaults.bool(forKey: "learningPaused")
-        // モデルの読み込みは裏で行い、終わるまでは辞書だけで変換する
         if let modelURL = Self.locate(resource: "zenz", ext: "gguf", env: env["TSUMUGI_MODEL"], dev: "vendor/models/zenz-v3.2-small-Q5_K_M.gguf") {
             DispatchQueue.global(qos: .userInitiated).async { [neural] in
                 neural.model = ZenzModel(path: modelURL.path)
@@ -43,7 +37,6 @@ public final class Engine {
         }
     }
 
-    /// アプリのリソース → 環境変数 → 開発時の作業ディレクトリ の順に探す。
     private static func locate(resource: String, ext: String, env: String?, dev: String) -> URL? {
         if let url = Bundle.main.url(forResource: resource, withExtension: ext) { return url }
         let candidates = [env, FileManager.default.currentDirectoryPath + "/" + dev].compactMap { $0 }
@@ -61,11 +54,8 @@ public final class Engine {
 
     public var isNeuralReady: Bool { neural.model != nil }
 
-    /// 確定した文を読み直して、変換の取り違えを挙げる。
     public private(set) lazy var proofreader: Proofreader? = converter.map { Proofreader(converter: $0, scorer: neural) }
     public private(set) lazy var grammarChecker = GrammarChecker(scorer: neural)
-
-    // MARK: 設定
 
     public var learningPaused: Bool {
         get { userModel.isPaused }
@@ -85,16 +75,14 @@ public final class Engine {
         set { defaults.set(newValue, forKey: "proofreadEnabled") }
     }
 
-    /// 英字と日本語のあいだの空白を、打ち忘れたときに補うか。
     public var autoSpacingEnabled: Bool {
         get { defaults.object(forKey: "autoSpacingEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "autoSpacingEnabled") }
     }
 
-    /// 打った文章の記録 (文体の直しを作るための材料)。ふだんは無効。
     public private(set) lazy var writingLog: WritingLog = {
         let extra = defaults.stringArray(forKey: "writingLogExcludedApps") ?? []
-        return WritingLog(directory: ProcessInfo.processInfo.environment["TSUMUGI_USER_MODEL"] == nil ? WritingLog.defaultDirectory() : nil,
+        return WritingLog(directory: storage.usesStandardFiles ? WritingLog.defaultDirectory() : nil,
                           isEnabled: defaults.bool(forKey: "writingLogEnabled"),
                           excludedApps: WritingLog.defaultExcludedApps.union(extra))
     }()
@@ -107,37 +95,49 @@ public final class Engine {
         }
     }
 
-    /// 日本語モードのまま打った英単語を見分けるか。
     public var mixedInputEnabled: Bool {
         get { defaults.object(forKey: "mixedInputEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "mixedInputEnabled") }
     }
 
-    /// セッションに渡す切り分け役 (設定で切っていれば nil)。
     public var mixedSegmenter: MixedSegmenter? { mixedInputEnabled ? segmenter : nil }
 
-    // MARK: 見送った直し
+    private lazy var declined = DeclinedCorrections(keys: defaults.stringArray(forKey: "ignoredCorrections") ?? [])
 
-    /// 同じ直しを何度見せたら「見送り」とみなすか。
-    public static let correctionShowLimit = 3
-    private var shownCorrections: [String: Int] = [:]
+    public var ignoredCorrections: Set<String> { declined.keys }
 
-    /// もう提案しない直し (`Correction.key`)。出しても採用されなかったものを覚えておく。
-    public private(set) lazy var ignoredCorrections = Set(defaults.stringArray(forKey: "ignoredCorrections") ?? [])
-
-    /// 直しを見せたことを数える。上限まで見せても採用されなければ、以後は提案しない。
     public func noteShown(_ correction: Correction) {
-        let n = (shownCorrections[correction.key] ?? 0) + 1
-        shownCorrections[correction.key] = n
-        guard n >= Self.correctionShowLimit else { return }
-        ignoredCorrections.insert(correction.key)
-        // 古いものから忘れる必要が出るほどは溜まらない想定だが、際限なくは持たない
-        if ignoredCorrections.count > 2000 { ignoredCorrections.removeAll() }
-        defaults.set(Array(ignoredCorrections), forKey: "ignoredCorrections")
+        let before = declined.keys
+        declined.noteShown(correction)
+        guard declined.keys != before else { return }
+        defaults.set(Array(declined.keys), forKey: "ignoredCorrections")
     }
 }
 
-/// モデルの読み込みが終わるまでは何もしない NeuralAssist。
+private enum StorageOverride: Equatable {
+    case standard
+    case inMemoryForVerification
+    case userModelFile(URL)
+
+    init(_ value: String?) {
+        switch value {
+        case nil: self = .standard
+        case "none"?: self = .inMemoryForVerification
+        case let path?: self = .userModelFile(URL(fileURLWithPath: path))
+        }
+    }
+
+    var userModelURL: URL? {
+        switch self {
+        case .standard: return UserModel.defaultURL()
+        case .inMemoryForVerification: return nil
+        case .userModelFile(let url): return url
+        }
+    }
+
+    var usesStandardFiles: Bool { self == .standard }
+}
+
 final class NeuralProxy: NeuralAssist {
     private let lock = NSLock()
     private var stored: ZenzModel?
@@ -176,7 +176,6 @@ extension NeuralProxy: TextScorer {
     }
 }
 
-/// NSEvent をセッションのキーに変換する。
 public enum KeyMapping {
     public static func key(for e: NSEvent) -> Key? {
         let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -195,19 +194,19 @@ public enum KeyMapping {
             default: return nil
             }
         }
-        switch e.keyCode {
-        case 36, 76: return .enter
-        case 48: return .tab
-        case 49: return shift ? .shiftSpace : .space
-        case 51: return .backspace
-        case 53: return .escape
-        case 123: return shift ? .shiftLeft : .left
-        case 124: return shift ? .shiftRight : .right
-        case 125: return .down
-        case 126: return .up
-        case 97: return .hiragana   // F6
-        case 98: return .katakana   // F7
-        case 109: return .latin     // F10
+        switch Int(e.keyCode) {
+        case kVK_Return, kVK_ANSI_KeypadEnter: return .enter
+        case kVK_Tab: return .tab
+        case kVK_Space: return shift ? .shiftSpace : .space
+        case kVK_Delete: return .backspace
+        case kVK_Escape: return .escape
+        case kVK_LeftArrow: return shift ? .shiftLeft : .left
+        case kVK_RightArrow: return shift ? .shiftRight : .right
+        case kVK_DownArrow: return .down
+        case kVK_UpArrow: return .up
+        case kVK_F6: return .hiragana
+        case kVK_F7: return .katakana
+        case kVK_F10: return .latin
         default: break
         }
         if let s = e.characters, s.count == 1, let c = s.first, let a = c.asciiValue, (0x21...0x7E).contains(a) {
