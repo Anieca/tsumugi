@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [0.15.10] - 2026-12-22
+
+- 利用者から見た動作は変わらない。LLM の補助の受け渡し (Sources/TsumugiCore/NeuralAssist.swift)、辞書の引き方 (Sources/TsumugiCore/SystemDictionary.swift)、文章の記録 (Sources/TsumugiCore/WritingLog.swift) の説明を、コメントから型・名前・テストに移した。開発用 CLI の `predict` は、使われていなかった表記の欄を出力から外した。
+
+### 判断
+
+- 定期リファクタリングで、NeuralAssist.swift のコメントを 11 件から 0 件、SystemDictionary.swift を 7 件から 0 件、WritingLog.swift を 3 件から 0 件、Spacing.swift を 1 件から 0 件にした。合計は 89 件から 67 件になった。
+- 先読みの結果 `NeuralPrediction` は、打った読みと続きを別々に受け取って `reading` を組み立てる初期化に変えた。「reading は readingPrefix を含む」という説明を、型で守るようにした。いつも nil だった `surface` は、どこからも値が入らないので削除した。
+- 書き癖 `Habit` の欄の名前を `nextKanaShares`・`weightAgainstLLM` にした。説明していたことを検証に移した: 同じ並びを打った回数が増えるほど重みが上がること、重みが 1 未満にとどまること、次のかなの割合が正で合計が 1 を超えないこと (Tests/TsumugiCoreTests/SessionTests.swift の `testHabitWeighsRepeatedTypingMoreButStaysAFraction`)。重みの計算は変えていない。
+- 辞書の二分探索の補助関数を `compareTruncatedReading`・`narrowToReadings` という名前にし、`commonPrefixSearch` の引数ラベルを `ascendingCharacterEnds` にした。形式の印と版の番号は `formatMagic`・`formatVersion` に置いた。辞書の形式と引き方は変えていない。
+- 文章の記録で、記録先がないときは何も残さず観測も返さないことをテスト (`testWithoutDirectoryRecordsNothing`) で確かめるようにした。パスワード欄で入力メソッドが呼ばれないことと、入力先から末尾しか得られないことは OS の制約なので `// 外部:` として残した。
+- 入力の仕様 (Lean の性質と打鍵シナリオ) は変えていない。判断の文書は前回から増えていないため、比較は行っていない。
+- 変換の中身は変わらないため patch とし、クラウドから `--cloud` で公開した。
+
 ## [0.15.9] - 2026-12-21
 
 - 利用者から見た動作は変わらない。変換エンジンの入れ物 (Sources/TsumugiUI/Engine.swift) の説明を、コメントから型・名前・テストに移した。
