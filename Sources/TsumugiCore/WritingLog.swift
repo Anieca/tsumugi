@@ -3,8 +3,7 @@ import Foundation
 public final class WritingLog {
     public enum Kind: String { case commit, direct, delete, fix, snapshot }
 
-    /// 記録しないアプリ (パスワードを扱うもの)。パスワード欄ではそもそも入力メソッドが呼ばれないが、
-    /// 検索欄などに打った内容も残さない。
+    // 外部: パスワード欄では入力メソッドが呼ばれない。パスワード管理アプリは検索欄などに打った内容も残さないよう除く。
     public static let defaultExcludedApps: Set<String> = [
         "com.apple.keychainaccess", "com.apple.Passwords",
         "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
@@ -34,7 +33,6 @@ public final class WritingLog {
     private var dirty: Set<String> = []
     private var lastSnapshot: [String: String] = [:]
 
-    /// - Parameter directory: 記録を置く場所。nil なら何も書かない (検証用)。
     public init(directory: URL?, isEnabled: Bool = false, excludedApps: Set<String> = WritingLog.defaultExcludedApps,
                 now: @escaping () -> Date = Date.init) {
         self.directory = directory

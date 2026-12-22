@@ -540,15 +540,30 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(user.habit(after: "つむぎか"))
         recordGreetingTwice()
         let h = user.habit(after: "なっております。")
-        XCTAssertEqual(h?.next, ["つ": 1])
-        XCTAssertGreaterThan(h?.weight ?? 0, 0.3)
-        XCTAssertEqual(user.habit(after: "つむぎか")?.next, ["ぶ": 1])
+        XCTAssertEqual(h?.nextKanaShares, ["つ": 1])
+        XCTAssertGreaterThan(h?.weightAgainstLLM ?? 0, 0.3)
+        XCTAssertEqual(user.habit(after: "つむぎか")?.nextKanaShares, ["ぶ": 1])
     }
 
     func testHabitDoesNotLinkSeparateGroups() {
         recordGreetingTwice()
-        XCTAssertNil(user.habit(after: "いしいです。")?.next["お"])
+        XCTAssertNil(user.habit(after: "いしいです。")?.nextKanaShares["お"])
         XCTAssertNil(user.habit(after: "つむ"))
+    }
+
+    func testHabitWeighsRepeatedTypingMoreButStaysAFraction() throws {
+        recordGreetingTwice()
+        let twice = try XCTUnwrap(user.habit(after: "なっております。"))
+        recordGreetingTwice()
+        let fourTimes = try XCTUnwrap(user.habit(after: "なっております。"))
+        XCTAssertGreaterThan(fourTimes.weightAgainstLLM, twice.weightAgainstLLM)
+        for _ in 0..<8 { recordGreetingTwice() }
+        let often = try XCTUnwrap(user.habit(after: "なっております。"))
+        XCTAssertLessThan(often.weightAgainstLLM, 1)
+        for habit in [twice, fourTimes, often] {
+            XCTAssertLessThanOrEqual(habit.nextKanaShares.values.reduce(0, +), 1 + 1e-5)
+            XCTAssertTrue(habit.nextKanaShares.values.allSatisfy { $0 > 0 })
+        }
     }
 
     func testSessionPassesHabitToPrediction() {
@@ -557,7 +572,7 @@ final class SessionTests: XCTestCase {
         useNeural(llm)
         type("osewaninatteorimasu.")
         session.handle(.enter)
-        XCTAssertEqual(llm.habits.last??("")?.next, ["つ": 1])
+        XCTAssertEqual(llm.habits.last??("")?.nextKanaShares, ["つ": 1])
         user.forgetAll()
         XCTAssertNil(user.habit(after: "なっております。"))
     }
@@ -654,6 +669,6 @@ private final class FakeNeural: NeuralAssist {
         contexts.append(leftContext)
         habits.append(habit)
         guard let p = prediction, p.hasPrefix(readingPrefix), p.count > readingPrefix.count else { return nil }
-        return NeuralPrediction(reading: p, surface: nil, confidence: 0.9)
+        return NeuralPrediction(readingPrefix: readingPrefix, continuation: String(p.dropFirst(readingPrefix.count)), confidence: 0.9)
     }
 }

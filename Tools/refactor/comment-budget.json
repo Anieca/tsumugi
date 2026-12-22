@@ -1,11 +1,7 @@
 {
  "Sources/TsumugiCore/Converter.swift": 16,
  "Sources/TsumugiCore/GrammarChecker.swift": 11,
- "Sources/TsumugiCore/NeuralAssist.swift": 11,
- "Sources/TsumugiCore/Spacing.swift": 1,
- "Sources/TsumugiCore/SystemDictionary.swift": 7,
  "Sources/TsumugiCore/UserModel.swift": 13,
- "Sources/TsumugiCore/WritingLog.swift": 3,
  "Sources/TsumugiIME/main.swift": 16,
  "Sources/TsumugiLLM/LlamaRunner.swift": 2,
  "Sources/TsumugiLLM/ZenzModel.swift": 3,

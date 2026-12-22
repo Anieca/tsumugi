@@ -182,7 +182,7 @@ public final class UserModel {
             // 重みは控えめにしてある。これより強くすると、癖のない文章で外れた先読みが増えた (Tools/eval)
             let evidence = Float(hits.count) / Float(hits.count + 2)
             let reach: Float = length >= 5 ? 1 : (length == 4 ? 0.7 : 0.5)
-            return Habit(next: next, weight: min(0.85, evidence * reach))
+            return Habit(nextKanaShares: next, weightAgainstLLM: min(0.85, evidence * reach))
         }
         return nil
     }

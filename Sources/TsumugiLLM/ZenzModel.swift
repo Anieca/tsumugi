@@ -101,12 +101,12 @@ public final class ZenzModel: NeuralAssist {
             guard let l = logits(tokens) else { return nil }
             var (tok, p) = argmax(l)
             let soFar = readingPrefix + String(decoding: continuation, as: UTF8.self).hiragana
-            if let h = habit?(soFar), h.weight > 0 {
+            if let h = habit?(soFar), h.weightAgainstLLM > 0 {
                 let llmChoice = String(decoding: piece(tok), as: UTF8.self).hiragana
-                p = (1 - h.weight) * p + h.weight * (llmChoice.count == 1 ? h.next[llmChoice.first!] ?? 0 : 0)
-                for (kana, share) in h.next {
+                p = (1 - h.weightAgainstLLM) * p + h.weightAgainstLLM * (llmChoice.count == 1 ? h.nextKanaShares[llmChoice.first!] ?? 0 : 0)
+                for (kana, share) in h.nextKanaShares {
                     guard let t = token(for: kana), t != tok else { continue }
-                    let mixed = (1 - h.weight) * llm.probability(of: t, in: l) + h.weight * share
+                    let mixed = (1 - h.weightAgainstLLM) * llm.probability(of: t, in: l) + h.weightAgainstLLM * share
                     if mixed > p { (tok, p) = (t, mixed) }
                 }
             }
@@ -120,7 +120,7 @@ public final class ZenzModel: NeuralAssist {
         }
         let more = String(decoding: continuation, as: UTF8.self).hiragana
         guard !more.isEmpty, !more.unicodeScalars.contains("\u{FFFD}") else { return nil }
-        return NeuralPrediction(reading: readingPrefix + more, surface: nil, confidence: confidence)
+        return NeuralPrediction(readingPrefix: readingPrefix, continuation: more, confidence: confidence)
     }
 
     private var kanaTokens: [Character: llama_token?] = [:]

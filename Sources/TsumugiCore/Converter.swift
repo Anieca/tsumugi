@@ -93,7 +93,7 @@ public final class Converter {
         s.withUTF8 { buf in
             for i in 0..<n {
                 let last = min(n, i + Self.maxWordLength)
-                dictionary.commonPrefixSearch(buf, start: bounds[i], ends: bounds[(i + 1)...last]) { k, range in
+                dictionary.commonPrefixSearch(buf, start: bounds[i], ascendingCharacterEnds: bounds[(i + 1)...last]) { k, range in
                     for e in range.prefix(Self.maxEntriesPerReading) {
                         let entry = dictionary.entry(e)
                         add(Node(start: i, end: k, lid: entry.lid, rid: entry.rid, wcost: Int32(entry.cost), kind: .dict(entry)))

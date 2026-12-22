@@ -211,7 +211,7 @@ case "predict":
     let t = ms { raw = model.debugPredict(readingPrefix: prefix, leftContext: left) }
     print(raw.map { "\($0.0)(\(String(format: "%.2f", $0.1)))" }.joined(separator: " "), String(format: " [%.0fms]", t))
     let p = model.predict(readingPrefix: prefix, leftContext: left, habit: nil) { false }
-    print("predict:", p.map { "\($0.reading) → \($0.surface ?? "-")  conf=\($0.confidence)" } ?? "nil")
+    print("predict:", p.map { "\($0.reading)  conf=\($0.confidence)" } ?? "nil")
 case "type":
     let useLLM = ProcessInfo.processInfo.environment["TSUMUGI_NO_LLM"] == nil
     let model = useLLM ? ZenzModel(path: modelPath) : nil

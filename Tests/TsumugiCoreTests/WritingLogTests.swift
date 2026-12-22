@@ -75,4 +75,14 @@ final class WritingLogTests: XCTestCase {
         log.eraseAll()
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
+
+    func testWithoutDirectoryRecordsNothing() {
+        let log = WritingLog(directory: nil, isEnabled: true)
+        log.commit("入力例", app: "a")
+        log.direct("a", app: "a")
+        log.snapshot("入力例", app: "a")
+        log.flush()
+        XCTAssertNil(log.observation(app: "a"))
+        XCTAssertEqual(log.size, 0)
+    }
 }

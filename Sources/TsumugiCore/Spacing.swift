@@ -22,7 +22,7 @@ public enum Spacing {
         guard let p = before.last, let n = next.first else { return false }
         if betweenWords, isLatin(p), isLatin(n) { return true }
         let previous = before.dropLast().last
-        // 入力先からは末尾しか得られないため、引用の内外を隣接文字から推定する。
+        // 外部: 入力先からは末尾しか得られないため、引用の内外を隣接文字から推定する。
         let outside = p == "`" ? previous.map { $0.isASCII && !$0.isWhitespace && $0 != "`" } == true : next.dropFirst().isEmpty
         return separates(p, n, previous: previous, outsideCode: outside)
     }

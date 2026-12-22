@@ -1,6 +1,5 @@
 import Foundation
 
-/// Tools/build_dict.py が出力したバイナリ辞書を mmap して引く。読み取り専用でスレッドセーフ。
 public final class SystemDictionary {
     public struct Entry {
         public let lid: UInt16
@@ -25,13 +24,15 @@ public final class SystemDictionary {
     private let surfaceBlob: UnsafePointer<UInt8>
 
     public enum LoadError: Error { case invalidFormat }
+    private static let formatMagic = 0x474D_5354
+    private static let formatVersion = 1
 
     public init(url: URL) throws {
         let data = try NSData(contentsOf: url, options: .alwaysMapped)
         let base = data.bytes
         self.data = data
         func u32(_ i: Int) -> Int { Int(base.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self)) }
-        guard data.length > 64, u32(0) == 0x474D_5354, u32(1) == 1 else { throw LoadError.invalidFormat }
+        guard data.length > 64, u32(0) == Self.formatMagic, u32(1) == Self.formatVersion else { throw LoadError.invalidFormat }
         readingCount = u32(2)
         entryCount = u32(3)
         let readingBlobSize = u32(4)
@@ -53,7 +54,6 @@ public final class SystemDictionary {
         Int32(conn.loadUnaligned(fromByteOffset: (Int(rid) * connDim + Int(lid)) * 2, as: Int16.self))
     }
 
-    /// 付属語 (助詞・助動詞・接尾・非自立・記号) かどうか。文節の区切りに使う。
     public func isFunctional(_ lid: UInt16) -> Bool {
         posFlags.load(fromByteOffset: Int(lid), as: UInt8.self) & 1 != 0
     }
@@ -95,9 +95,8 @@ public final class SystemDictionary {
         return String(decoding: UnsafeBufferPointer(start: readingBlob + r.start, count: r.end - r.start), as: UTF8.self)
     }
 
-    /// 読み i の先頭 len バイトと key を比較する (読みが短ければその長さまで)。
     @inline(__always)
-    private func compare(_ i: Int, _ key: UnsafePointer<UInt8>, _ len: Int) -> Int {
+    private func compareTruncatedReading(at i: Int, with key: UnsafePointer<UInt8>, keyLength len: Int) -> Int {
         let r = readingRange(i)
         let n = min(r.end - r.start, len)
         let c = Int(memcmp(readingBlob + r.start, key, n))
@@ -105,33 +104,30 @@ public final class SystemDictionary {
         return (r.end - r.start) < len ? -1 : 0
     }
 
-    /// [lo, hi) のうち key を接頭辞に持つ読みの範囲に絞る。
-    private func narrow(_ lo: Int, _ hi: Int, _ key: UnsafePointer<UInt8>, _ len: Int) -> (Int, Int) {
+    private func narrowToReadings(in lo: Int, _ hi: Int, withPrefix key: UnsafePointer<UInt8>, prefixLength len: Int) -> (Int, Int) {
         var a = lo, b = hi
         while a < b {
             let m = (a + b) / 2
-            if compare(m, key, len) < 0 { a = m + 1 } else { b = m }
+            if compareTruncatedReading(at: m, with: key, keyLength: len) < 0 { a = m + 1 } else { b = m }
         }
         let first = a
         b = hi
         while a < b {
             let m = (a + b) / 2
-            if compare(m, key, len) <= 0 { a = m + 1 } else { b = m }
+            if compareTruncatedReading(at: m, with: key, keyLength: len) <= 0 { a = m + 1 } else { b = m }
         }
         return (first, a)
     }
 
-    /// 共通接頭辞検索。utf8[start...] の接頭辞のうち辞書にある読みごとに body を呼ぶ。
-    /// - Parameter ends: 文字境界になるバイト位置 (start より大きいもの、昇順)。
     public func commonPrefixSearch(
-        _ utf8: UnsafeBufferPointer<UInt8>, start: Int, ends: ArraySlice<Int>,
-        body: (_ endIndex: Int, _ entries: Range<Int>) -> Void
+        _ utf8: UnsafeBufferPointer<UInt8>, start: Int, ascendingCharacterEnds ends: ArraySlice<Int>,
+        body: (_ indexInEnds: Int, _ entries: Range<Int>) -> Void
     ) {
         var lo = 0, hi = readingCount
         let key = utf8.baseAddress! + start
         for (k, end) in zip(ends.indices, ends) {
             let len = end - start
-            (lo, hi) = narrow(lo, hi, key, len)
+            (lo, hi) = narrowToReadings(in: lo, hi, withPrefix: key, prefixLength: len)
             if lo >= hi { return }
             let r = readingRange(lo)
             if r.end - r.start == len { body(k, entryRange(forReadingIndex: lo)) }
@@ -145,12 +141,11 @@ public final class SystemDictionary {
         return r.end - r.start == reading.utf8.count ? entryRange(forReadingIndex: first) : 0..<0
     }
 
-    /// prefix で始まる読みのインデックス範囲 (予測用)。
     public func readings(withPrefix prefix: String) -> Range<Int> {
         var s = prefix
         return s.withUTF8 { buf in
             guard buf.count > 0 else { return 0..<0 }
-            let (lo, hi) = narrow(0, readingCount, buf.baseAddress!, buf.count)
+            let (lo, hi) = narrowToReadings(in: 0, readingCount, withPrefix: buf.baseAddress!, prefixLength: buf.count)
             return lo..<hi
         }
     }
