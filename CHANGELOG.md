@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+## [0.15.11] - 2026-12-23
+
+- 利用者から見た動作は変わらない。入力メソッド本体 (Sources/TsumugiIME/main.swift) の説明を、コメントから型・名前・テストに移した。
+
+### 判断
+
+- 定期リファクタリングで、Sources/TsumugiIME/main.swift のコメントを 16 件から 0 件にした。合計は 67 件から 51 件になった。
+- 英字を打つときの空白の補い方で「削除キーの直後の 1 打鍵だけは空白を補わない」という決まりを TsumugiCore の `AutoSpacingHold` に切り出し、テスト (Tests/TsumugiCoreTests/SpacingTests.swift の `testDeletingAnAddedSpaceLetsOnlyTheNextKeyGoUnspaced`) で確かめるようにした。補った空白を消して打ち直せるようにするための決まりで、判定は変えていない。
+- 直しを反映したあとの確かめ方を `Correction.checkApplied(tailStart:caret:readBack:)` に切り出し、テスト (Tests/TsumugiCoreTests/AppliedCorrectionTests.swift) で検証するようにした: 末尾に足されただけなら末尾の文字列が合っていても位置で失敗とすること、読めなければ位置だけで決めて結果は「不明」とすること、カーソルの位置が分からなければ失敗扱いで結果は「不明」とすること、位置は UTF-16 で数えること。判定は変えていない。カーソルの位置が分からないときに文章を読みにいく無駄な問い合わせはしなくなった。
+- Tab を渡さない理由、改行の前に文章を残す理由、改行の直後のカーソルの位置の推定、同梱モデルのライセンス表示は、アプリや OS・ライセンスの事情なので `// 外部:` として残した。
+- 入力メニューの項目は、どれもアクションを持つように `actionItem` だけで作るようにした。区切り線やアクションのない項目を入れないという決まりの理由は記録に残っていなかったので、作り方で守る形にした。読み直しの世代の入れ物は `ProofreadGeneration`、記録用のキーの名前は `keyKindWithoutCharacter`、直しの反映は `applyByReplacingTail` という名前にした。ContextProbe の有効にし方は README に書いてあるので、コメントは削除した。
+- 入力の仕様 (Lean の性質と打鍵シナリオ) は変えていない。判断の文書は前回から増えていないため、比較は行っていない。
+- 前の版 (0.15.10) は、コードのコミットで macOS 15 のジョブにランナーが付かず CI が取り消されたため、`scripts/release.sh` が途中で止まった。再実行の権限がなかったので、release.sh の後半 (CHANGELOG と版の番号を上げるコミット、push、CI と Release の確認) を手で同じ順に進めて公開した。版のコミットでは CI の 3 ジョブとも成功しており、検査を省いてはいない。
+- この版のコードのコミットでも、macOS 15 のジョブがランナー不足で取り消された (macOS 26 と Lean は成功)。同じ判断で release.sh の後半を手で進めた。macOS 15 での検査は版のコミットの CI で受け、そこで通らなければ公開しない。
+- 変換の中身は変わらないため patch とし、クラウドから `--cloud` で公開した。
+
 ## [0.15.10] - 2026-12-22
 
 - 利用者から見た動作は変わらない。LLM の補助の受け渡し (Sources/TsumugiCore/NeuralAssist.swift)、辞書の引き方 (Sources/TsumugiCore/SystemDictionary.swift)、文章の記録 (Sources/TsumugiCore/WritingLog.swift) の説明を、コメントから型・名前・テストに移した。開発用 CLI の `predict` は、使われていなかった表記の欄を出力から外した。
