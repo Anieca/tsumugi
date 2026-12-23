@@ -2,7 +2,6 @@
  "Sources/TsumugiCore/Converter.swift": 16,
  "Sources/TsumugiCore/GrammarChecker.swift": 11,
  "Sources/TsumugiCore/UserModel.swift": 13,
- "Sources/TsumugiIME/main.swift": 16,
  "Sources/TsumugiLLM/LlamaRunner.swift": 2,
  "Sources/TsumugiLLM/ZenzModel.swift": 3,
  "Tests/TsumugiCoreTests/ComposerSpecTests.swift": 2,

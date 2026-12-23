@@ -76,4 +76,16 @@ final class SpacingTests: XCTestCase {
         XCTAssertTrue(Spacing.needsSpace(after: "開発", before: "R＆D"))
         XCTAssertTrue(Spacing.needsSpace(after: "開発", before: "R＆"))
     }
+
+    func testDeletingAnAddedSpaceLetsOnlyTheNextKeyGoUnspaced() {
+        var hold = AutoSpacingHold()
+        XCTAssertTrue(hold.takePermission())
+        hold.deleted()
+        XCTAssertFalse(hold.takePermission())
+        XCTAssertTrue(hold.takePermission())
+        hold.deleted()
+        hold.deleted()
+        XCTAssertFalse(hold.takePermission())
+        XCTAssertTrue(hold.takePermission())
+    }
 }

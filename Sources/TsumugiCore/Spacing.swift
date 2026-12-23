@@ -51,3 +51,16 @@ public enum Spacing {
         return writer.append(text)
     }
 }
+
+public struct AutoSpacingHold {
+    private var justDeleted = false
+
+    public init() {}
+
+    public mutating func deleted() { justDeleted = true }
+
+    public mutating func takePermission() -> Bool {
+        defer { justDeleted = false }
+        return !justDeleted
+    }
+}

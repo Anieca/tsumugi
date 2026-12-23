@@ -70,6 +70,26 @@ extension Correction {
     }
 }
 
+public struct AppliedCorrectionCheck: Equatable {
+    public var landed: Bool
+    public var report: InputObservation.Application
+}
+
+extension Correction {
+    public func checkApplied(tailStart: Int, caret: Int?, readBack: String?) -> AppliedCorrectionCheck {
+        let landed = caret == tailStart + fixedTail.utf16.count && (readBack == nil || readBack == fixedTail)
+        let report: InputObservation.Application
+        if caret == nil {
+            report = .unknown
+        } else if !landed {
+            report = .failure
+        } else {
+            report = readBack == nil ? .unknown : .success
+        }
+        return AppliedCorrectionCheck(landed: landed, report: report)
+    }
+}
+
 struct LastSentence {
     static let terminators: Set<Character> = ["。", "！", "？", "!", "?", "\n", "\r"]
     let chars: [Character]

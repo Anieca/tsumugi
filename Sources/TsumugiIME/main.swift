@@ -38,7 +38,7 @@ guard let server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main
     exit(1)
 }
 _ = server
-_ = Engine.shared   // 辞書と LLM を先に読み込んでおく
+let engineLoadedBeforeFirstKey = Engine.shared
 let assistPanel = AssistPanel()
 NSApplication.shared.run()
 
@@ -53,7 +53,7 @@ final class TsumugiInputController: IMKInputController {
     private var directInput = false
 
     private var correction: Correction?
-    private let proofTicket = Ticket()
+    private let proofGeneration = ProofreadGeneration()
     private static let proofQueue = DispatchQueue(label: "tsumugi.proofread", qos: .utility)
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
@@ -108,13 +108,11 @@ final class TsumugiInputController: IMKInputController {
         return client.attributedSubstring(from: NSRange(location: at - n, length: n))?.string ?? ""
     }
 
-    /// 英字モードで消した直後は、空白を補わない (補った空白を消して打ち直したいとき)。
-    private var skipsDirectSpacing = false
+    private var autoSpacingHold = AutoSpacingHold()
 
     private var textClient: IMKTextInput? { client() }
 
-    /// アプリへそのまま渡すキーを記録する。改行なら、その直前の文章の姿も残す (送信されると読めなくなるため)。
-    private func logPassThrough(_ event: NSEvent) {
+    private func recordKeyPassedToApp(_ event: NSEvent) {
         let log = Engine.shared.writingLog
         guard log.isEnabled, let client = textClient else { return }
         let app = client.bundleIdentifier()
@@ -122,6 +120,7 @@ final class TsumugiInputController: IMKInputController {
         switch event.keyCode {
         case 51: log.delete(app: app)
         case 36, 76:
+            // 外部: 改行で送信するアプリでは、送信したあとは文章を読めないので、渡す前に残す
             logSnapshot()
             log.direct("\n", app: app)
         default:
@@ -158,14 +157,14 @@ final class TsumugiInputController: IMKInputController {
         let observation = session.observation
         let start = ProcessInfo.processInfo.systemUptime
         defer { if !directInput { observation?.latency(since: start) } }
-        proofTicket.advance()
+        proofGeneration.advance()
         if let c = correction {
             correction = nil
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if event.keyCode == 48, mods.isEmpty, !session.isComposing {
-                // 反映できなかったときも Tab はアプリへ渡さない (提案を見て押した Tab で、フォーカスが隣へ移ってしまう)
+                // 外部: 提案を見て押した Tab をアプリへ渡すとフォーカスが隣の欄へ移るので、反映できなかったときも渡さない
                 let report = observation?.application()
-                if !apply(c, report: report) { report?(.failure); assistPanel.hide() }
+                if !applyByReplacingTail(c, report: report) { report?(.failure); assistPanel.hide() }
                 return true
             }
             observation?.end(event.keyCode == 53 ? .escape : .continued)
@@ -173,10 +172,10 @@ final class TsumugiInputController: IMKInputController {
         }
         if directInput && !session.isComposing {
             assistPanel.hide()
-            if event.keyCode == 51 { skipsDirectSpacing = true; logPassThrough(event); return false }
-            defer { skipsDirectSpacing = false }
+            if event.keyCode == 51 { autoSpacingHold.deleted(); recordKeyPassedToApp(event); return false }
+            let spacingAllowed = autoSpacingHold.takePermission()
             let mods = event.modifierFlags.intersection([.command, .control, .option])
-            if Engine.shared.autoSpacingEnabled, !skipsDirectSpacing, mods.isEmpty,
+            if Engine.shared.autoSpacingEnabled, spacingAllowed, mods.isEmpty,
                let ch = event.characters, ch.count == 1, Spacing.needsSpace(after: tailBeforeInsertion(), before: ch),
                let client = textClient {
                 client.insertText(" " + ch, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
@@ -184,7 +183,7 @@ final class TsumugiInputController: IMKInputController {
                 ContextProbe.trace("空白を補った\t英字の前")
                 return true
             }
-            logPassThrough(event)
+            recordKeyPassedToApp(event)
             return false
         }
         guard let key = KeyMapping.key(for: event) else {
@@ -197,33 +196,34 @@ final class TsumugiInputController: IMKInputController {
                 && event.charactersIgnoringModifiers?.lowercased() == "z")
             observation?.end(.expired)
             assistPanel.hide()
-            logPassThrough(event)
+            recordKeyPassedToApp(event)
             return false
         }
         let before = session.view
         let handled = session.handle(key)
         render()
-        ContextProbe.trace("キー \(ContextProbe.name(key))\t文節 \(before.segments.count)→\(session.view.segments.count)\t字数 \(before.segments.joined().count)→\(session.view.segments.joined().count)\t\(handled ? "処理" : "素通し")")
+        ContextProbe.trace("キー \(ContextProbe.keyKindWithoutCharacter(key))\t文節 \(before.segments.count)→\(session.view.segments.count)\t字数 \(before.segments.joined().count)→\(session.view.segments.joined().count)\t\(handled ? "処理" : "素通し")")
         if !handled, !session.isComposing {
-            if case .backspace = key { skipsDirectSpacing = true; logPassThrough(event); return false }
-            defer { skipsDirectSpacing = false }
-            if case .char(let c) = key, Engine.shared.autoSpacingEnabled, !skipsDirectSpacing,
+            if case .backspace = key { autoSpacingHold.deleted(); recordKeyPassedToApp(event); return false }
+            let spacingAllowed = autoSpacingHold.takePermission()
+            if case .char(let c) = key, Engine.shared.autoSpacingEnabled, spacingAllowed,
                Spacing.needsSpace(after: tailBeforeInsertion(), before: String(c)), let client = textClient {
                 client.insertText(" " + String(c), replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
                 Engine.shared.writingLog.direct(" " + String(c), app: client.bundleIdentifier())
                 ContextProbe.trace("空白を補った\t数字・記号の前")
                 return true
             }
-            logPassThrough(event)
+            recordKeyPassedToApp(event)
         }
-        // アプリへ渡したキー (改行や矢印) でカーソルが動く。先読みが出たままなら、動いたあとの位置へ移す
-        if !handled, !session.isComposing, session.view.ghost != nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                guard let self, self.session?.isComposing == false else { return }
-                self.render()
-            }
-        }
+        if !handled, !session.isComposing, session.view.ghost != nil { moveGhostAfterAppMovesCaret() }
         return handled
+    }
+
+    private func moveGhostAfterAppMovesCaret() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self, self.session?.isComposing == false else { return }
+            self.render()
+        }
     }
 
     override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
@@ -254,11 +254,11 @@ final class TsumugiInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         ContextProbe.trace("入力先から離れた")
-        proofTicket.advance()
+        proofGeneration.advance()
         correction = nil
         session?.observation?.end(.left)
         session?.commitAll()
-        proofTicket.advance()
+        proofGeneration.advance()
         session?.observation = nil
         logSnapshot()
         Engine.shared.writingLog.flush()
@@ -294,8 +294,8 @@ final class TsumugiInputController: IMKInputController {
 
         let content = AssistContent(view: view)
         guard content != .hidden else {
-            // 直しの提案を出している間は、裏から届いた更新で消さない
-            if correction == nil { assistPanel.hide() }
+            let correctionOnScreen = correction != nil
+            if !correctionOnScreen { assistPanel.hide() }
             return
         }
         if correction != nil { session.observation?.end(.replaced) }
@@ -315,18 +315,18 @@ final class TsumugiInputController: IMKInputController {
         let engine = Engine.shared
         guard engine.proofreadEnabled, engine.isNeuralReady, let proofreader = engine.proofreader,
               !Self.unreliableApps.contains(textClient?.bundleIdentifier() ?? "") else { return }
-        let ticket = proofTicket.advance()
+        let ticket = proofGeneration.advance()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, self.proofTicket.value == ticket, self.session?.isComposing == false,
+            guard let self, self.proofGeneration.value == ticket, self.session?.isComposing == false,
                   let (text, whole) = self.contextBeforeCursor() else { return }
             let ignoring = engine.ignoredCorrections
             let keeping = engine.userModel.learnedSurfaces
             Self.proofQueue.async { [weak self] in
-                let cancelled = { self?.proofTicket.value != ticket }
+                let cancelled = { self?.proofGeneration.value != ticket }
                 let found = proofreader.check(text, startsMidway: !whole, ignoring: ignoring, keeping: keeping, isCancelled: cancelled)
                     ?? engine.grammarChecker.check(text, startsMidway: !whole, ignoring: ignoring, keeping: keeping, isCancelled: cancelled)
                 DispatchQueue.main.async {
-                    guard let self, let found, self.proofTicket.value == ticket, self.session?.isComposing == false,
+                    guard let self, let found, self.proofGeneration.value == ticket, self.session?.isComposing == false,
                           self.session?.view.ghost == nil,
                           self.textBeforeCursor()?.hasSuffix(found.tail) == true, let client = self.textClient else { return }
                     self.correction = found
@@ -347,38 +347,37 @@ final class TsumugiInputController: IMKInputController {
         }
         let sel = client.selectedRange()
         guard sel.location != NSNotFound else { return nil }
-        let zero = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
+        let reportedCaret = client.firstRect(forCharacterRange: NSRange(location: sel.location, length: 0), actualRange: nil)
         if sel.location > 0 {
-            let prev = NSRange(location: sel.location - 1, length: 1)
-            let r = client.firstRect(forCharacterRange: prev, actualRange: nil)
-            let afterBreak = client.attributedSubstring(from: prev)?.string.last?.isNewline == true
-            if !afterBreak {
-                if onScreen(r) { return NSRect(x: r.maxX, y: r.minY, width: 1, height: r.height) }
+            let previous = NSRange(location: sel.location - 1, length: 1)
+            let previousRect = client.firstRect(forCharacterRange: previous, actualRange: nil)
+            let caretStartsNewLine = client.attributedSubstring(from: previous)?.string.last?.isNewline == true
+            if !caretStartsNewLine {
+                if onScreen(previousRect) { return NSRect(x: previousRect.maxX, y: previousRect.minY, width: 1, height: previousRect.height) }
             } else {
-                // 改行の直後: 直前の文字 (改行) の矩形は前の行の右端にある。カーソルは次の行の頭にいる
-                if onScreen(zero) { return zero }
-                if onScreen(r) {
-                    // 位置を答えないアプリでは、前の行の 1 行下・前の段落の左端とみなす
-                    var left = r.minX
+                if onScreen(reportedCaret) { return reportedCaret }
+                if onScreen(previousRect) {
+                    // 外部: 改行の直後の位置を答えないアプリがある。改行の矩形は前の行の右端にあるので、その 1 行下で、前の段落の左端とみなす
+                    let lineBreakRect = previousRect
+                    var left = lineBreakRect.minX
                     let n = min(sel.location - 1, 99)
                     if n > 0, let before = client.attributedSubstring(from: NSRange(location: sel.location - 1 - n, length: n))?.string {
-                        let line = (before as NSString).length - ((before.components(separatedBy: .newlines).last ?? "") as NSString).length
-                        let head = client.firstRect(forCharacterRange: NSRange(location: sel.location - 1 - n + line, length: 1), actualRange: nil)
-                        if onScreen(head) { left = min(left, head.minX) }
+                        let paragraphStartOffset = (before as NSString).length - ((before.components(separatedBy: .newlines).last ?? "") as NSString).length
+                        let paragraphHead = client.firstRect(forCharacterRange: NSRange(location: sel.location - 1 - n + paragraphStartOffset, length: 1), actualRange: nil)
+                        if onScreen(paragraphHead) { left = min(left, paragraphHead.minX) }
                     }
                     ContextProbe.trace("カーソルの位置を改行の下に推定")
-                    return NSRect(x: left, y: r.minY - r.height, width: 1, height: r.height)
+                    return NSRect(x: left, y: lineBreakRect.minY - lineBreakRect.height, width: 1, height: lineBreakRect.height)
                 }
             }
         }
-        if onScreen(zero) { return zero }
+        if onScreen(reportedCaret) { return reportedCaret }
         var a = NSRect.zero
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &a)
         return onScreen(a) ? a : nil
     }
 
-    /// 直す箇所からカーソルまでをまとめて置き換えるので、カーソルは元の位置に残る。
-    private func apply(_ c: Correction, report: ((InputObservation.Application) -> Void)?) -> Bool {
+    private func applyByReplacingTail(_ c: Correction, report: ((InputObservation.Application) -> Void)?) -> Bool {
         guard let client = textClient else { return false }
         let sel = client.selectedRange()
         let length = (c.tail as NSString).length
@@ -405,16 +404,16 @@ final class TsumugiInputController: IMKInputController {
         ContextProbe.trace("直しを適用")
         assistPanel.hide()
         // 外部: 範囲を指定した置き換えを正しく扱わないアプリがある。読み直して違えば、この版ではそのアプリに提案しない
-        let ticket = proofTicket.advance()
+        let ticket = proofGeneration.advance()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self, self.proofTicket.value == ticket, let client = self.textClient else { report?(.unknown); return }
+            guard let self, self.proofGeneration.value == ticket, let client = self.textClient else { report?(.unknown); return }
             let now = client.selectedRange()
             let n = (c.fixedTail as NSString).length
-            // 末尾に足されただけでも末尾の文字列は一致するので、位置も見る。読めなければ位置だけで決める
-            let after = now.location >= n ? client.attributedSubstring(from: NSRange(location: now.location - n, length: n))?.string : nil
-            let ok = now.location == sel.location - length + n && (after == nil || after == c.fixedTail)
-            report?(now.location == NSNotFound || (ok && after == nil) ? .unknown : ok ? .success : .failure)
-            if ok {
+            let caret = now.location == NSNotFound ? nil : now.location
+            let readBack = caret.flatMap { $0 >= n ? client.attributedSubstring(from: NSRange(location: $0 - n, length: n))?.string : nil }
+            let check = c.checkApplied(tailStart: sel.location - length, caret: caret, readBack: readBack)
+            report?(check.report)
+            if check.landed {
                 self.scheduleProofread()
             } else {
                 Self.markUnreliable(client.bundleIdentifier() ?? "")
@@ -422,7 +421,7 @@ final class TsumugiInputController: IMKInputController {
                 // 外部: 入力メソッドからは入れた文字を消せない (範囲の指定を無視するアプリは消す指示も無視する)
                 assistPanel.show(.notice("修正結果を確認できませんでした。元に戻すには ⌘Z を押してください"), at: self.caretRect(client))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-                    if self?.proofTicket.value == ticket { assistPanel.hide() }
+                    if self?.proofGeneration.value == ticket { assistPanel.hide() }
                 }
             }
         }
@@ -440,27 +439,27 @@ final class TsumugiInputController: IMKInputController {
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: unreliableApps.map { ($0, build) }), forKey: "unreliableApps")
     }
 
+    private static func actionItem(_ title: String, _ action: Selector) -> NSMenuItem {
+        NSMenuItem(title: title, action: action, keyEquivalent: "")
+    }
+
     // 外部: システムは打鍵のたびに menu() を呼ぶ
-    // すべての項目にアクションを持たせる (アクションのない項目や区切り線は入れない)。
-    private lazy var statsItem = NSMenuItem(title: "", action: #selector(showStats(_:)), keyEquivalent: "")
-    private lazy var predictItem = NSMenuItem(title: "入力候補を予測する", action: #selector(togglePrediction(_:)), keyEquivalent: "")
-    private lazy var proofreadItem = NSMenuItem(title: "誤変換や脱字の修正を提案する", action: #selector(toggleProofread(_:)), keyEquivalent: "")
-    private lazy var mixedItem = NSMenuItem(title: "日本語入力中に英単語を自動判別する", action: #selector(toggleMixed(_:)), keyEquivalent: "")
-    private lazy var spacingItem = NSMenuItem(title: "英数字と日本語の間にスペースを入れる", action: #selector(toggleSpacing(_:)), keyEquivalent: "")
-    private lazy var pauseItem = NSMenuItem(title: "学習を一時停止", action: #selector(toggleLearning(_:)), keyEquivalent: "")
-    private lazy var writingItem = NSMenuItem(title: "入力内容をこの Mac に記録する", action: #selector(toggleWritingLog(_:)), keyEquivalent: "")
+    private lazy var statsItem = Self.actionItem("", #selector(showStats(_:)))
+    private lazy var predictItem = Self.actionItem("入力候補を予測する", #selector(togglePrediction(_:)))
+    private lazy var proofreadItem = Self.actionItem("誤変換や脱字の修正を提案する", #selector(toggleProofread(_:)))
+    private lazy var mixedItem = Self.actionItem("日本語入力中に英単語を自動判別する", #selector(toggleMixed(_:)))
+    private lazy var spacingItem = Self.actionItem("英数字と日本語の間にスペースを入れる", #selector(toggleSpacing(_:)))
+    private lazy var pauseItem = Self.actionItem("学習を一時停止", #selector(toggleLearning(_:)))
+    private lazy var writingItem = Self.actionItem("入力内容をこの Mac に記録する", #selector(toggleWritingLog(_:)))
     private lazy var inputMenu: NSMenu = {
         let menu = NSMenu(title: "Tsumugi")
-        menu.addItem(statsItem)
-        menu.addItem(predictItem)
-        menu.addItem(proofreadItem)
-        menu.addItem(spacingItem)
-        menu.addItem(mixedItem)
-        menu.addItem(pauseItem)
-        menu.addItem(NSMenuItem(title: "学習した内容をすべて消去…", action: #selector(forgetAll(_:)), keyEquivalent: ""))
-        menu.addItem(writingItem)
-        menu.addItem(NSMenuItem(title: "記録した文章を消去…", action: #selector(eraseWritingLog(_:)), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Tsumugi について…", action: #selector(showAbout(_:)), keyEquivalent: ""))
+        menu.items = [
+            statsItem, predictItem, proofreadItem, spacingItem, mixedItem, pauseItem,
+            Self.actionItem("学習した内容をすべて消去…", #selector(forgetAll(_:))),
+            writingItem,
+            Self.actionItem("記録した文章を消去…", #selector(eraseWritingLog(_:))),
+            Self.actionItem("Tsumugi について…", #selector(showAbout(_:))),
+        ]
         return menu
     }()
 
@@ -479,7 +478,7 @@ final class TsumugiInputController: IMKInputController {
 
     @objc func showStats(_ sender: Any?) {}
 
-    /// 版と、同梱している辞書・モデルの作者とライセンスを表示する (CC BY-SA 4.0 の表示義務を含む)。
+    // 外部: 同梱の変換モデルと基盤モデルは CC BY-SA 4.0 で、作者とライセンスの表示を求める
     @objc func showAbout(_ sender: Any?) {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let alert = NSAlert()
@@ -512,7 +511,7 @@ final class TsumugiInputController: IMKInputController {
     @objc func toggleProofread(_ sender: Any?) {
         session?.observation?.end(.expired)
         Engine.shared.proofreadEnabled.toggle()
-        proofTicket.advance()
+        proofGeneration.advance()
         correction = nil
         assistPanel.hide()
     }
@@ -577,8 +576,7 @@ final class TsumugiInputController: IMKInputController {
     }
 }
 
-/// 読み直しの世代を、メインスレッドと読み直しのスレッドの両方から見るための入れ物。
-final class Ticket {
+final class ProofreadGeneration {
     private let lock = NSLock()
     private var stored = 0
 
@@ -595,8 +593,6 @@ final class Ticket {
     }
 }
 
-/// どのアプリで文章を読めているかを調べるための記録。文章そのものは書き出さず、文字数だけを残す。
-/// `defaults write io.github.anieca.inputmethod.Tsumugi ContextProbe -bool YES` で有効になる。
 enum ContextProbe {
     private static let enabled = UserDefaults.standard.bool(forKey: "ContextProbe")
     private static let url = UserModel.defaultURL().deletingLastPathComponent().appendingPathComponent("context-probe.log")
@@ -607,8 +603,7 @@ enum ContextProbe {
         trace("\(app ?? "?")\t位置 \(loc)\t\(read.map { "\($0) 字" } ?? "読めず")")
     }
 
-    /// 打った文字は残さず、キーの種類だけを名前にする。
-    static func name(_ key: Key) -> String {
+    static func keyKindWithoutCharacter(_ key: Key) -> String {
         if case .char = key { return "文字" }
         return String(describing: key)
     }
