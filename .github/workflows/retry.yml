@@ -1,0 +1,52 @@
+name: Retry
+
+# main の CI で macOS のジョブにランナーが付かず取り消されたとき (GitHub 側の不足)、そのジョブだけ流し直す。
+# 判定は Tools/release/ci_runs.py。コードで落ちたジョブや手で取り消したジョブは流し直さない。
+# 流し直して緑になった版のコミットは、ここでタグと GitHub Release を作る (版の番号を飛ばさない)。
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'push' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      green: ${{ steps.rerun.outputs.green }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Rerun jobs that got no runner
+        id: rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: sh scripts/retry-ci.sh "$RUN_ID"
+
+  release:
+    needs: retry
+    if: needs.retry.outputs.green == 'true'
+    runs-on: ubuntu-latest
+    # Release ワークフローと同じ組にして、両方が動いてもタグを二重に作りにいかない
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: sh scripts/publish-release.sh "$SHA"

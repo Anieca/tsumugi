@@ -6,8 +6,8 @@ import TsumugiTypo
 enum GrammarEval {
     static func run(path: String, model: ZenzModel, inject: Bool, detector: TypoDetector? = nil, union: Bool = false) throws {
         let checker = GrammarChecker(scorer: model)
-        if let detector { checker.siteFinder = { detector.detect($0).map(\.characterRange) } }
-        checker.alsoUseSuspicion = union
+        if let detector { checker.suspectCharacterRanges = { detector.detect($0).map(\.characterRange) } }
+        checker.alsoSuspectUnlikelyTokens = union
         let plantOnly = ProcessInfo.processInfo.environment["TSUMUGI_PLANT_ONLY"] == "1"
         let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init)
         func f(_ v: Float) -> String { String(format: "%.2f", v) }

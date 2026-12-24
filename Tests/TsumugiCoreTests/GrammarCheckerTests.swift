@@ -61,6 +61,43 @@ final class GrammarCheckerTests: XCTestCase {
         XCTAssertEqual(c?.fixedTail, "差分を見ます")
     }
 
+    func testFlaggedRangeAlsoSuspectsTheTokensOnEitherSide() {
+        let checker = GrammarChecker(scorer: PreferredSentenceScorer(good: "東京に行きました"))
+        checker.suspectCharacterRanges = { _ in [4..<5] }
+        XCTAssertEqual(checker.check("東京に行きした")?.fixedTail, "ました")
+        checker.suspectCharacterRanges = { _ in [3..<4] }
+        XCTAssertNil(checker.check("東京に行きした"))
+    }
+
+    func testFlaggedRangesReplaceUnlikelyTokensUnlessBothAreAsked() {
+        let checker = GrammarChecker(scorer: PreferredSentenceScorer(good: "今日は会議を開きます"))
+        checker.suspectCharacterRanges = { _ in [] }
+        XCTAssertNil(checker.check("今日は会議をを開きます"))
+        checker.alsoSuspectUnlikelyTokens = true
+        XCTAssertEqual(checker.check("今日は会議をを開きます")?.fixedTail, "開きます")
+    }
+
+    func testDoesNotRewriteKeptWord() {
+        let checker = GrammarChecker(scorer: PreferredSentenceScorer(good: "今日は会議を開きます"))
+        XCTAssertNil(checker.check("今日は会議をを開きます", keeping: ["を開き"]))
+        XCTAssertEqual(checker.check("今日は会議をを開きます", keeping: ["会議を"])?.fixedTail, "開きます")
+    }
+
+    func testTextStartingMidwayLeavesItsFirstCharactersAlone() {
+        let checker = GrammarChecker(scorer: PreferredSentenceScorer(good: "ひとりで行きます"))
+        XCTAssertEqual(checker.check("ひひとりで行きます")?.fixedTail, "とりで行きます")
+        XCTAssertNil(checker.check("ひひとりで行きます", startsMidway: true))
+    }
+
+    func testDoesNotSwapLastParticleBeforeTheSentenceEnds() {
+        XCTAssertNil(check("彼は学校を", good: "彼は学校に"))
+        XCTAssertEqual(check("彼は学校を。", good: "彼は学校に。")?.fixedTail, "に。")
+    }
+
+    func testDoesNotInsertAfterLatinLetters() {
+        XCTAssertNil(check("Macした", good: "Macました"))
+    }
+
     func testLeavesNaturalSentenceAlone() {
         XCTAssertNil(check("今日は会議を開きます", good: "今日は会議を開きます"))
     }

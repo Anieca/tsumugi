@@ -31,6 +31,7 @@ step() { printf "\n== %s\n" "$1"; }
 if wants test; then
   step "テスト"
   python3 -B Tools/release/test_notes.py
+  python3 -B Tools/release/test_ci_runs.py
   sh Tools/daily/test-precheck.sh > "$OUT/precheck.log" || { cat "$OUT/precheck.log"; exit 1; }
   swift test 2>&1 | tee "$OUT/test.log" | grep -E "error:|Executed [0-9]+ tests" | tail -3
   grep -q "with 0 failures" "$OUT/test.log" && ! grep -q "error:" "$OUT/test.log" || {

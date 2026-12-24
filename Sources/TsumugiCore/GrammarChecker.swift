@@ -3,7 +3,6 @@ import Foundation
 public struct ScoredToken {
     public var text: String
     public var probability: Float
-    /// その位置でモデルが続きそうだと見ているトークン (確率の高い順)。
     public var alternatives: [(text: String, probability: Float)]
 
     public init(text: String, probability: Float, alternatives: [(text: String, probability: Float)]) {
@@ -27,26 +26,26 @@ public final class GrammarChecker {
         public var correction: Correction
     }
 
+    private struct Edit {
+        var kind: Kind
+        var range: Range<Int>
+        var replacement: String
+    }
+
     private let scorer: TextScorer
     public var suspicion: Float = 0.03
-    /// 疑う場所を外から決める役 (誤字検出モデルなど)。文を受け取り、誤りらしい範囲 (Character で数える) を返す。
-    /// nil なら、モデルの確率が `suspicion` を下回るトークンを疑う。
-    public var siteFinder: ((String) -> [Range<Int>])?
-    /// siteFinder があるときも、確率の低いトークンを合わせて疑う。
-    public var alsoUseSuspicion = false
-    /// 種類ごとの、自然さの伸び (対数) の下限。
-    public var minimumGain: [Kind: Float] = [.duplicate: 4, .substitute: 6, .insert: 5]
+    public var suspectCharacterRanges: ((_ sentence: String) -> [Range<Int>])?
+    public var alsoSuspectUnlikelyTokens = false
+    public var minimumLogGain: [Kind: Float] = [.duplicate: 4, .substitute: 6, .insert: 5]
 
     public init(scorer: TextScorer) { self.scorer = scorer }
 
     private static let particles: Set<Character> = ["を", "が", "に", "で", "は", "と", "も", "へ"]
 
-    /// - Parameter startsMidway: 文章が入力欄の途中から始まっている (先頭の語が切れているかもしれない)。
-    /// - Parameter keeping: 自分で選んで覚えさせた語。そこを書き換える直しは出さない。
     public func check(_ text: String, startsMidway: Bool = false, ignoring: Set<String> = [], keeping: Set<String> = [],
                       isCancelled: () -> Bool = { false }) -> Correction? {
         candidates(text, startsMidway: startsMidway, isCancelled: isCancelled)
-            .filter { $0.correction.gain >= (minimumGain[$0.kind] ?? 5) && !ignoring.contains($0.correction.key) && !$0.correction.touches(keeping, in: text) }
+            .filter { $0.correction.gain >= (minimumLogGain[$0.kind] ?? 5) && !ignoring.contains($0.correction.key) && !$0.correction.touches(keeping, in: text) }
             .max { $0.correction.gain < $1.correction.gain }?.correction
     }
 
@@ -70,28 +69,26 @@ public final class GrammarChecker {
         for t in tokens { offsets.append(o); o += t.text.count }
 
         var sites = Set<Int>()
-        if let siteFinder {
-            // 指摘された範囲に重なるトークンと、その前後 1 つ (抜けた文字は範囲の外側の境目にあることがある)
+        if let suspectCharacterRanges {
             // 外部: 誤字検出モデルは句点で終わる文で学習されていて、句点がないと誤りを見逃す。元の文末の記号か「。」を付けて渡す
             let mark = complete && LastSentence.terminators.contains(chars[end]) && !chars[end].isNewline ? chars[end] : "。"
-            for r in siteFinder(String(s) + String(mark)) {
+            for r in suspectCharacterRanges(String(s) + String(mark)) {
                 for (i, t) in tokens.enumerated() where offsets[i] < r.upperBound && offsets[i] + t.text.count > r.lowerBound {
-                    sites.insert(i)
-                    if i > 0 { sites.insert(i - 1) }
-                    if i + 1 < tokens.count { sites.insert(i + 1) }
+                    let tokenAndBothNeighbors = max(0, i - 1)...min(tokens.count - 1, i + 1)
+                    sites.formUnion(tokenAndBothNeighbors)
                 }
             }
         }
-        if siteFinder == nil || alsoUseSuspicion {
+        if suspectCharacterRanges == nil || alsoSuspectUnlikelyTokens {
             for (i, t) in tokens.enumerated() where t.probability < suspicion {
                 sites.insert(i)
                 if i > 0 { sites.insert(i - 1) }
             }
         }
-        var edits: [String: (Kind, Range<Int>, String)] = [:]   // 直した文 → (種類, 置き換える範囲, 置き換え)
+        var editsByFixedSentence: [String: Edit] = [:]
         func add(_ kind: Kind, _ range: Range<Int>, _ rep: String) {
             let fixed = String(s[..<range.lowerBound]) + rep + String(s[range.upperBound...])
-            if edits[fixed] == nil { edits[fixed] = (kind, range, rep) }
+            if editsByFixedSentence[fixed] == nil { editsByFixedSentence[fixed] = Edit(kind: kind, range: range, replacement: rep) }
         }
         for i in sites.sorted() {
             let t = tokens[i], at = offsets[i]
@@ -101,22 +98,20 @@ public final class GrammarChecker {
                 add(.duplicate, at..<(at + n), "")
             }
             let particle = t.text.count == 1 && Self.particles.contains(t.text.first!)
-            let last = i == tokens.count - 1
+            let unfinishedLastCharacter = i == tokens.count - 1 && !complete
+            let followsJapanese = Proofreader.isJapanese(s[at - 1])
             for alt in t.alternatives where alt.text.count == 1 && Self.isHiragana(alt.text.first!) && alt.text != t.text {
-                // 文が終わっていないとき、末尾の文字は続きしだいなので入れ替えない
-                if particle && Self.particles.contains(alt.text.first!) && (!last || complete) { add(.substitute, at..<(at + 1), alt.text) }
-                // 日本語の続きにだけ補う (文頭や英数字のあとには補わない)
-                if Proofreader.isJapanese(s[at - 1]) { add(.insert, at..<at, alt.text) }
+                if particle && Self.particles.contains(alt.text.first!) && !unfinishedLastCharacter { add(.substitute, at..<(at + 1), alt.text) }
+                if followsJapanese { add(.insert, at..<at, alt.text) }
             }
         }
         var out: [Candidate] = []
-        for (fixed, e) in edits {
+        for (fixed, e) in editsByFixedSentence {
             if isCancelled() { return [] }
             guard let p = scorer.logProbability(text: fixed, leftContext: left) else { continue }
-            let (kind, range, rep) = e
-            let c = sentence.correction(in: sentence.range, range: range, replacement: rep,
+            let c = sentence.correction(in: sentence.range, range: e.range, replacement: e.replacement,
                                         margin: 2, gain: p - base, textGain: p - base)
-            out.append(Candidate(kind: kind, correction: c))
+            out.append(Candidate(kind: e.kind, correction: c))
         }
         return out
     }
