@@ -330,7 +330,7 @@ final class SessionTests: XCTestCase {
     func testShortLearnedWordDoesNotSplitLongerWords() throws {
         let dict = try XCTUnwrap(SessionTests.dictionary, Self.missingDictionary)
         let user = UserModel(fileURL: nil)
-        user.learnChoice(reading: "え", surface: "絵", lid: 1851, rid: 1851, cost: 3658, topCost: 3488)
+        user.learnChoice(reading: "え", surface: "絵", lid: 1851, rid: 1851, cost: 3658, firstCandidateCost: 3488)
         let converter = Converter(dictionary: dict, userModel: user)
         XCTAssertEqual(converter.convert("えいじ").first?.segments.map(\.surface), ["英字"])
         XCTAssertEqual(converter.convert("え").first?.segments.map(\.surface), ["絵"])
@@ -377,13 +377,13 @@ final class SessionTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tsumugi-test-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
         let a = UserModel(fileURL: url)
-        a.recordReading("よろしくおねがいします", continues: false)
-        a.learnChoice(reading: "こうせい", surface: "校正", lid: 1851, rid: 1851, cost: 5000, topCost: 3000)
+        a.recordReading("よろしくおねがいします", continuesPreviousCommit: false)
+        a.learnChoice(reading: "こうせい", surface: "校正", lid: 1851, rid: 1851, cost: 5000, firstCandidateCost: 3000)
         a.saveNow()
         let b = UserModel(fileURL: url)
         XCTAssertNotNil(b.habit(after: "よろしくおねがいし"))
         XCTAssertEqual(b.learnedWords(reading: "こうせい").first?.word.surface, "校正")
-        XCTAssertLessThan(b.learnedWords(reading: "こうせい")[0].cost, 3000)
+        XCTAssertLessThan(b.learnedWords(reading: "こうせい")[0].effectiveCost, 3000)
         b.forgetAll()
         XCTAssertNil(UserModel(fileURL: url).habit(after: "よろしくおねがいし"))
     }
@@ -531,8 +531,8 @@ final class SessionTests: XCTestCase {
 
     private func recordGreetingTwice() {
         for _ in 0..<2 {
-            user.recordReading("おせわになっております。", continues: false)
-            user.recordReading("つむぎかぶしきがいしゃのいしいです。", continues: true)
+            user.recordReading("おせわになっております。", continuesPreviousCommit: false)
+            user.recordReading("つむぎかぶしきがいしゃのいしいです。", continuesPreviousCommit: true)
         }
     }
 

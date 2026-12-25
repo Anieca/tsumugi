@@ -23,8 +23,12 @@ public final class UserModel {
         var words: [String: [LearnedWord]] = [:]
         var phrases: [String: PhraseRecord] = [:]
         var nexts: [String: [String: PhraseRecord]] = [:]
-        /// 確定した読みを、続けて打ったまとまりごとに並べたもの。書き癖 (読みの並び) を引くのに使う。
-        var log: [String]?
+        var readingStreams: [String]?
+
+        enum CodingKeys: String, CodingKey {
+            case version, words, phrases, nexts
+            case readingStreams = "log"
+        }
     }
 
     private let lock = NSLock()
@@ -39,13 +43,11 @@ public final class UserModel {
     private static let minHabitOrder = 3
     private static let maxHabitKana = 30000
     private var habitChars: [Character] = []
-    /// 読み 3 文字 → その直後の文字の位置 (habitChars 内)。
-    private var habitIndex: [String: [Int32]] = [:]
+    private var habitPositionsAfterTrigram: [String: [Int32]] = [:]
     private static let streamBreak: Character = "\n"
 
     public static let maxLearnedLength = 24
 
-    /// - Parameter fileURL: nil ならメモリ上のみ (テスト用)。
     public init(fileURL: URL?) {
         self.fileURL = fileURL
         if let fileURL, let data = try? Data(contentsOf: fileURL),
@@ -66,8 +68,7 @@ public final class UserModel {
         max(0.2, pow(0.5, max(0, t - last) / (60 * 86400)))
     }
 
-    /// - Parameter topCost: その読みの第 1 候補のコスト。選んだ語が必ず上に来るよう基準コストをここまで引き下げる。
-    public func learnChoice(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, topCost: Int32) {
+    public func learnChoice(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, firstCandidateCost: Int32) {
         guard !isPaused, !reading.isEmpty, reading.count <= Self.maxLearnedLength else { return }
         lock.lock(); defer { lock.unlock() }
         let t = now()
@@ -75,10 +76,10 @@ public final class UserModel {
         if let i = list.firstIndex(where: { $0.surface == surface }) {
             list[i].count += 1
             list[i].last = t
-            list[i].cost = min(list[i].cost, topCost)
+            list[i].cost = min(list[i].cost, firstCandidateCost)
         } else {
             list.append(LearnedWord(reading: reading, surface: surface, lid: lid, rid: rid,
-                                    cost: min(cost, topCost), count: 1, last: t))
+                                    cost: min(cost, firstCandidateCost), count: 1, last: t))
         }
         snap.words[reading] = list
         scheduleSave()
@@ -93,23 +94,18 @@ public final class UserModel {
         scheduleSave()
     }
 
-    /// 読みが一致する学習済みの語と、学習ボーナスを引いた実効コスト。
-    public func learnedWords(reading: String) -> [(word: LearnedWord, cost: Int32)] {
+    public func learnedWords(reading: String) -> [(word: LearnedWord, effectiveCost: Int32)] {
         lock.lock(); defer { lock.unlock() }
         guard let list = snap.words[reading] else { return [] }
         let t = now()
         return list.map { w in
             let base = min(1500 + 1500 * log2(1 + w.count), 7000) * recency(w.last, t)
-            // 同点のときは直近に選んだほうを優先する
-            let fresh = 800 * pow(0.5, max(0, t - w.last) / 86400)
-            // 短い語ほどボーナスを絞る。1 文字の語を一度選んだだけで、その字を含む別の語 (えいじ → 絵|維持) まで
-            // 割ってしまうため。短い語は同じ読みの中で先頭に来れば足り、長い語は割れずにつながるための後押しが要る。
-            let scale = min(1, Double(reading.count - 1) / 3)
-            return (w, w.cost - Int32((base + fresh) * scale) - 50)
+            let recentlyChosen = 800 * pow(0.5, max(0, t - w.last) / 86400)
+            let shortReadingScale = min(1, Double(reading.count - 1) / 3)
+            return (w, w.cost - Int32((base + recentlyChosen) * shortReadingScale) - 50)
         }
     }
 
-    /// 自分で選んで覚えさせた語の表記 (2 文字以上)。直しの提案で書き換えない。
     public var learnedSurfaces: Set<String> {
         lock.lock(); defer { lock.unlock() }
         return Set(snap.words.values.flatMap { $0.map(\.surface) }.filter { $0.count >= 2 })
@@ -120,23 +116,22 @@ public final class UserModel {
         return !snap.words.isEmpty
     }
 
-    /// - Parameter continues: 直前の確定に続けて打ったものか。
-    public func recordReading(_ reading: String, continues: Bool) {
+    public func recordReading(_ reading: String, continuesPreviousCommit: Bool) {
         guard !isPaused, !reading.isEmpty, !reading.contains(Self.streamBreak) else { return }
         lock.lock(); defer { lock.unlock() }
-        var log = snap.log ?? []
-        if continues, !log.isEmpty {
+        var log = snap.readingStreams ?? []
+        if continuesPreviousCommit, !log.isEmpty {
             log[log.count - 1] += reading
         } else {
             log.append(reading)
             appendHabit(Self.streamBreak)
         }
-        snap.log = log
+        snap.readingStreams = log
         reading.forEach(appendHabit)
         if habitChars.count > Self.maxHabitKana * 11 / 10 {
             var total = habitChars.count
             while total > Self.maxHabitKana, log.count > 1 { total -= log.removeFirst().count + 1 }
-            snap.log = log
+            snap.readingStreams = log
             rebuildHabit()
         }
         scheduleSave()
@@ -147,25 +142,24 @@ public final class UserModel {
         habitChars.append(c)
         let n = Self.minHabitOrder
         guard c != Self.streamBreak, i >= n, !habitChars[(i - n)..<i].contains(Self.streamBreak) else { return }
-        habitIndex[String(habitChars[(i - n)..<i]), default: []].append(Int32(i))
+        habitPositionsAfterTrigram[String(habitChars[(i - n)..<i]), default: []].append(Int32(i))
     }
 
     private func rebuildHabit() {
         habitChars = []
-        habitIndex = [:]
-        for stream in snap.log ?? [] {
+        habitPositionsAfterTrigram = [:]
+        for stream in snap.readingStreams ?? [] {
             appendHabit(Self.streamBreak)
             stream.forEach(appendHabit)
         }
     }
 
-    /// 直前の読みが長く一致する箇所ほど信用し、同じ並びを何度も打っているほど重みを大きくする。
     public func habit(after reading: String) -> Habit? {
         let ctx = Array(reading.suffix(Self.maxHabitOrder))
         let n = Self.minHabitOrder
         guard ctx.count >= n else { return nil }
         lock.lock(); defer { lock.unlock() }
-        guard let positions = habitIndex[String(ctx.suffix(n))] else { return nil }
+        guard let positions = habitPositionsAfterTrigram[String(ctx.suffix(n))] else { return nil }
         var found: [(length: Int, next: Character)] = []
         for p in positions {
             let pos = Int(p)
@@ -173,19 +167,20 @@ public final class UserModel {
             while len < ctx.count, pos - 1 - len >= 0, habitChars[pos - 1 - len] == ctx[ctx.count - 1 - len] { len += 1 }
             found.append((len, habitChars[pos]))
         }
-        // いちばん長く一致する並びから順に、十分な回数があるものを採る (長い一致なら 1 回でも手がかりにする)
         for length in stride(from: ctx.count, through: n, by: -1) {
             let hits = found.filter { $0.length >= length }
-            guard hits.count >= (length >= 6 ? 1 : 2) else { continue }
+            guard hits.count >= Self.occurrencesNeeded(matchLength: length) else { continue }
             var next: [Character: Float] = [:]
             for h in hits { next[h.next, default: 0] += 1 / Float(hits.count) }
-            // 重みは控えめにしてある。これより強くすると、癖のない文章で外れた先読みが増えた (Tools/eval)
+            // 根拠: 重みをこれより強くすると、癖のない文章で外れた先読みが増えた (Tools/eval)
             let evidence = Float(hits.count) / Float(hits.count + 2)
             let reach: Float = length >= 5 ? 1 : (length == 4 ? 0.7 : 0.5)
             return Habit(nextKanaShares: next, weightAgainstLLM: min(0.85, evidence * reach))
         }
         return nil
     }
+
+    static func occurrencesNeeded(matchLength: Int) -> Int { matchLength >= 6 ? 1 : 2 }
 
     public struct Stats { public let words: Int; public let phrases: Int }
 

@@ -837,7 +837,7 @@ public final class Session {
                 continue
             }
             let top = converter.segmentCandidates(seg.reading, limit: 12).map(\.cost).min() ?? seg.cost
-            userModel.learnChoice(reading: seg.reading, surface: seg.surface, lid: seg.lid, rid: seg.rid, cost: seg.cost, topCost: top)
+            userModel.learnChoice(reading: seg.reading, surface: seg.surface, lid: seg.lid, rid: seg.rid, cost: seg.cost, firstCandidateCost: top)
             recentChoices.append((seg.reading, seg.surface, now))
         }
         explicit = []
@@ -899,7 +899,7 @@ public final class Session {
         onCommit?(shown)
         let now = userModel.now()
         if let reading {
-            userModel.recordReading(reading, continues: lastCommit.map { now - $0 < 30 } ?? false)
+            userModel.recordReading(reading, continuesPreviousCommit: lastCommit.map { now - $0 < 30 } ?? false)
             leftReading = String((leftReading + reading).suffix(UserModel.maxHabitOrder))
         } else {
             leftReading = ""
