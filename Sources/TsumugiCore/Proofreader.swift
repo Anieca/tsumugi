@@ -181,7 +181,7 @@ public final class Proofreader {
             return isCancelled() ? nil : []
         }
         guard again != run, again.allSatisfy(Self.isJapanese),
-              converter.match(reading: reading, surface: again) != nil,
+              converter.cheapestConversion(of: reading, producing: again) != nil,
               let base = scorer.logProbability(surface: run, reading: reading, leftContext: left),
               let baseText = scorer.logProbability(text: run, leftContext: left) else { return [] }
         let a = Array(run)

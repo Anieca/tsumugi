@@ -456,7 +456,7 @@ public final class Session {
                   prefix.isEmpty ? (p.reading.count >= 3 && p.confidence >= 0.45) : p.reading.count >= prefix.count + 2
             else { return nil }
             if let out = neural.convert(reading: p.reading, leftContext: context, isCancelled: cancelled),
-               converter.match(reading: p.reading, surface: out) != nil {
+               converter.cheapestConversion(of: p.reading, producing: out) != nil {
                 return Ghost(text: out, reading: p.reading, source: .neural)
             }
             return converter.convert(p.reading).first.map { Ghost(text: $0.text, reading: p.reading, source: .neural) }
@@ -478,7 +478,7 @@ public final class Session {
             func convert(_ kana: String, after left: String) -> [Segment]? {
                 guard kana.count >= 2, !cancelled(),
                       let out = neural.convert(reading: kana, leftContext: left, isCancelled: cancelled) else { return nil }
-                return converter.match(reading: kana, surface: out)?.segments
+                return converter.cheapestConversion(of: kana, producing: out)?.segments
             }
             guard let plan else { return convert(reading, after: context) }
             var out: [Segment] = []

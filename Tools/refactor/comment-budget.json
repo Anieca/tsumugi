@@ -1,5 +1,4 @@
 {
- "Sources/TsumugiCore/Converter.swift": 16,
  "Sources/TsumugiLLM/LlamaRunner.swift": 2,
  "Sources/TsumugiLLM/ZenzModel.swift": 3,
  "Tests/TsumugiCoreTests/ComposerSpecTests.swift": 2,

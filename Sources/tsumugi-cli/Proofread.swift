@@ -40,7 +40,7 @@ enum ProofreadEval {
             while start > 0, chars[start - 1].isLetter, !chars[start - 1].isASCII { start -= 1 }
             let trailingJapaneseRun = String(chars[start..<end])
             guard trailingJapaneseRun.count >= 5,
-                  let conv = converter.match(reading: Proofreader.reading(of: trailingJapaneseRun), surface: trailingJapaneseRun) else { continue }
+                  let conv = converter.cheapestConversion(of: Proofreader.reading(of: trailingJapaneseRun), producing: trailingJapaneseRun) else { continue }
             var offset = 0
             var planted: (range: Range<Int>, wrong: String)?
             for seg in conv.segments {

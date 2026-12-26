@@ -94,7 +94,7 @@ case "llm":
     for round in 0..<2 {
         var out: String?
         let t = ms { out = model.convert(reading: reading + (round == 1 ? "" : ""), leftContext: left) { false } }
-        let verified = out.flatMap { converter.match(reading: reading, surface: $0) }
+        let verified = out.flatMap { converter.cheapestConversion(of: reading, producing: $0) }
         print("llm[\(round)]: \(out ?? "nil")  [\(String(format: "%.0f", t))ms]  verified: \(verified.map(describe) ?? "NO")")
     }
     print("dict: " + (converter.convert(reading).first.map(describe) ?? "nil"))

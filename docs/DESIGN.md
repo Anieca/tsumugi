@@ -58,7 +58,7 @@
 └───────────────────────────────────┬───────────────────────────────────────────┘
                     TsumugiCore (純 Swift・UI 非依存)
    Composer ─ ローマ字 → かな
-   Converter ─ ラティス + Viterbi、後ろ向き A* の N-best、LLM 出力の検証 (match)
+   Converter ─ ラティス + Viterbi、後ろ向き A* の N-best、LLM 出力の検証 (cheapestConversion)
    SystemDictionary ─ Mozc OSS 辞書を独自バイナリ化して mmap (約 129 万語 / 63MB)
    UserModel ─ 選び直した変換・読みの並び (書き癖) を学習 (JSON 1 ファイル)
    Session ─ 状態機械。辞書の結果を即表示し、LLM を締め切りつきで待つ

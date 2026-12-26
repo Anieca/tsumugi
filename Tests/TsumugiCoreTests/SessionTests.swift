@@ -58,9 +58,9 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(Set(n.map(\.text)).count, 8)
         XCTAssertTrue(zip(n, n.dropFirst()).allSatisfy { $0.cost <= $1.cost })
         for conv in n { XCTAssertEqual(conv.reading, "こうせいをかくにんする") }
-        XCTAssertEqual(c.match(reading: "かれのこうえんをきいた", surface: "彼の講演を聞いた")?.text, "彼の講演を聞いた")
-        XCTAssertNil(c.match(reading: "かれのこうえんをきいた", surface: "彼の講演を見た"))
-        XCTAssertEqual(c.match(reading: "ちゃっとじーぴーてぃーをつかう", surface: "ChatGPTを使う")?.text, "ChatGPTを使う")
+        XCTAssertEqual(c.cheapestConversion(of: "かれのこうえんをきいた", producing: "彼の講演を聞いた")?.text, "彼の講演を聞いた")
+        XCTAssertNil(c.cheapestConversion(of: "かれのこうえんをきいた", producing: "彼の講演を見た"))
+        XCTAssertEqual(c.cheapestConversion(of: "ちゃっとじーぴーてぃーをつかう", producing: "ChatGPTを使う")?.text, "ChatGPTを使う")
         XCTAssertFalse(c.convert("ぬぬぬぬっっっゃゃ").isEmpty)
     }
 

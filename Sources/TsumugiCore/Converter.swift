@@ -5,10 +5,8 @@ public struct Segment: Equatable {
     public var surface: String
     public var lid: UInt16
     public var rid: UInt16
-    /// 文節内部のコスト (語のコスト + 文節内の接続コスト)。
     public var cost: Int32
     public var learned: Bool
-    /// 英数字と日本語のあいだの空白を、この文節には入れない (候補で「空けない形」を選んだとき)。
     public var unspaced: Bool
 
     public init(reading: String, surface: String, lid: UInt16, rid: UInt16, cost: Int32, learned: Bool = false, unspaced: Bool = false) {
@@ -102,29 +100,36 @@ public final class Converter {
             }
         }
 
-        // 辞書にない並びでも必ず経路ができるようにする
+        func addUnknownKana(startingAt i: Int) {
+            add(Node(start: i, end: i + 1, lid: unk, rid: unk, wcost: 12000, kind: .text(String(chars[i]))))
+            var j = i + 1
+            while j < n, chars[j].isKana, j - i < 12 {
+                j += 1
+                let kata = String(chars[i..<j]).katakana
+                add(Node(start: i, end: j, lid: unk, rid: unk, wcost: Int32(10000 + 1500 * (j - i)), kind: .text(kata)))
+            }
+        }
+
+        func addNonKanaRunAsTyped(_ run: Range<Int>) {
+            for k in run {
+                add(Node(start: k, end: run.upperBound, lid: unk, rid: unk, wcost: k == run.lowerBound ? 2500 : 5000,
+                         kind: .text(String(chars[k..<run.upperBound]))))
+                if run.upperBound - k > 1 {
+                    add(Node(start: k, end: k + 1, lid: unk, rid: unk, wcost: 6000, kind: .text(String(chars[k]))))
+                }
+            }
+        }
+
         var i = 0
         while i < n {
             if chars[i].isKana {
-                add(Node(start: i, end: i + 1, lid: unk, rid: unk, wcost: 12000, kind: .text(String(chars[i]))))
-                var j = i + 1
-                while j < n, chars[j].isKana, j - i < 12 {
-                    j += 1
-                    let kata = String(chars[i..<j]).katakana
-                    add(Node(start: i, end: j, lid: unk, rid: unk, wcost: Int32(10000 + 1500 * (j - i)), kind: .text(kata)))
-                }
+                addUnknownKana(startingAt: i)
                 i += 1
             } else {
-                var j = i
-                while j < n, !chars[j].isKana { j += 1 }
-                // 英数字・記号の並びはそのまま 1 語として通す
-                for k in i..<j {
-                    add(Node(start: k, end: j, lid: unk, rid: unk, wcost: k == i ? 2500 : 5000, kind: .text(String(chars[k..<j]))))
-                    if j - k > 1 {
-                        add(Node(start: k, end: k + 1, lid: unk, rid: unk, wcost: 6000, kind: .text(String(chars[k]))))
-                    }
-                }
-                i = j
+                var runEnd = i
+                while runEnd < n, !chars[runEnd].isKana { runEnd += 1 }
+                addNonKanaRunAsTyped(i..<runEnd)
+                i = runEnd
             }
         }
 
@@ -177,8 +182,7 @@ public final class Converter {
         lat.last = last
     }
 
-    /// ノード列を文節にまとめる。自立語の前で区切り、付属語は前の文節に付ける。
-    private func segments(_ path: [Node], chars: [Character]) -> [Segment] {
+    func groupIntoSegments(_ path: [Node], chars: [Character]) -> [Segment] {
         var out: [Segment] = []
         var prevRid: UInt16 = 0
         var prevWasPrefix = false
@@ -191,9 +195,8 @@ public final class Converter {
             var isText = false
             if case .text = node.kind { isText = true }
             let single = node.end - node.start == 1
-            // 1 文字ずつのかなに砕けた未知語は同じ文節にまとめる
-            let glue = isText && prevWasText && single
-            let attach = !out.isEmpty && (dictionary.isFunctional(node.lid) && !isText || prevWasPrefix || glue)
+            let continuesUnknownFragments = isText && prevWasText && single
+            let attach = !out.isEmpty && (dictionary.isFunctional(node.lid) && !isText || prevWasPrefix || continuesUnknownFragments)
             if attach {
                 out[out.count - 1].reading += reading
                 out[out.count - 1].surface += surf
@@ -211,7 +214,7 @@ public final class Converter {
     }
 
     private func conversion(_ lat: Lattice, path: [Node], cost: Int32) -> Conversion {
-        Conversion(segments: segments(path, chars: lat.chars), cost: cost)
+        Conversion(segments: groupIntoSegments(path, chars: lat.chars), cost: cost)
     }
 
     public func convert(_ reading: String, nbest: Int = 1, leftRid: UInt16 = 0) -> [Conversion] {
@@ -225,24 +228,23 @@ public final class Converter {
             while p >= 0 { path.append(lat.nodes[p]); p = lat.nodes[p].prev }
             return [conversion(lat, path: path.reversed(), cost: lat.total)]
         }
-        return nBest(lat, count: nbest)
+        return backwardAStar(lat, count: nbest)
     }
 
     private struct Partial {
-        let f: Int32      // 完成時の総コストの見積もり (前向きコストにより厳密)
-        let g: Int32      // このノードより右側のコスト
+        let totalCost: Int32
+        let costRightOfNode: Int32
         let node: Int
-        let next: Int     // arena 内の次 (右側) の要素。-1 なら文末
+        let rightNeighborInArena: Int
     }
 
-    /// 後ろ向き A* で上位 N 件を列挙する。
-    private func nBest(_ lat: Lattice, count: Int) -> [Conversion] {
+    private func backwardAStar(_ lat: Lattice, count: Int) -> [Conversion] {
         var arena: [Partial] = []
         var heap = Heap()
         let n = lat.chars.count
         for p in lat.ends[n] where lat.nodes[p].best != .max {
             let g = dictionary.connection(rid: lat.nodes[p].rid, lid: 0)
-            arena.append(Partial(f: lat.nodes[p].best + g, g: g, node: p, next: -1))
+            arena.append(Partial(totalCost: lat.nodes[p].best + g, costRightOfNode: g, node: p, rightNeighborInArena: -1))
             heap.push(lat.nodes[p].best + g, arena.count - 1)
         }
         var results: [Conversion] = []
@@ -255,81 +257,80 @@ public final class Converter {
             if node.start == 0 {
                 var path: [Node] = []
                 var i = idx
-                while i >= 0 { path.append(lat.nodes[arena[i].node]); i = arena[i].next }
-                let conv = conversion(lat, path: path, cost: cur.f)
+                while i >= 0 { path.append(lat.nodes[arena[i].node]); i = arena[i].rightNeighborInArena }
+                let conv = conversion(lat, path: path, cost: cur.totalCost)
                 if seen.insert(conv.text).inserted { results.append(conv) }
                 continue
             }
-            let g = cur.g + node.wcost
+            let g = cur.costRightOfNode + node.wcost
             for p in lat.ends[node.start] where lat.nodes[p].best != .max {
                 let g2 = g + dictionary.connection(rid: lat.nodes[p].rid, lid: node.lid)
-                arena.append(Partial(f: lat.nodes[p].best + g2, g: g2, node: p, next: idx))
+                arena.append(Partial(totalCost: lat.nodes[p].best + g2, costRightOfNode: g2, node: p, rightNeighborInArena: idx))
                 heap.push(lat.nodes[p].best + g2, arena.count - 1)
             }
         }
         return results
     }
 
-    /// 読みが surface と読めるか確かめ、読めるなら最小コストの分け方を返す (LLM の出力の検証用)。
-    public func match(reading: String, surface target: String) -> Conversion? {
+    public func cheapestConversion(of reading: String, producing target: String) -> Conversion? {
         guard !reading.isEmpty, !target.isEmpty else { return nil }
         let lat = buildLattice(reading)
         let t = Array(target)
         let n = lat.chars.count
-        struct State { var cost: Int32; var node: Int; var from: Int }  // from: states 内のインデックス
-        var states: [State] = []
-        var table: [[Int: Int]] = Array(repeating: [:], count: n + 1)  // pos -> [tpos: state index]
-        states.append(State(cost: 0, node: -1, from: -1))
-        table[0][0] = 0
+        enum NodeRef { case start, lattice(Int), latin(Int) }
+        struct State { var cost: Int32; var node: NodeRef; var previous: Int }
+        var states: [State] = [State(cost: 0, node: .start, previous: -1)]
+        var stateAt: [[Int: Int]] = Array(repeating: [:], count: n + 1)
+        stateAt[0][0] = 0
         var surfCache: [Int: [Character]] = [:]
-        var extra: [Node] = []   // 辞書外の英字ノード。states からは -2 - index で参照する
+        var latinNodes: [Node] = []
         let unk = dictionary.unknownId
-        func node(_ i: Int) -> Node { i >= 0 ? lat.nodes[i] : extra[-2 - i] }
+        func node(_ ref: NodeRef) -> Node? {
+            switch ref {
+            case .start: return nil
+            case .lattice(let i): return lat.nodes[i]
+            case .latin(let i): return latinNodes[i]
+            }
+        }
+        func reach(readingEnd: Int, surfaceEnd: Int, _ state: State) {
+            if let ex = stateAt[readingEnd][surfaceEnd] {
+                if states[ex].cost > state.cost { states[ex] = state }
+            } else {
+                states.append(state)
+                stateAt[readingEnd][surfaceEnd] = states.count - 1
+            }
+        }
         for pos in 0..<n {
-            for (tpos, si) in table[pos] {
+            for (tpos, si) in stateAt[pos] {
                 let st = states[si]
-                let prevRid: UInt16 = st.node == -1 ? 0 : node(st.node).rid
-                // 辞書にない英字表記 (例: ちゃっとじーぴーてぃー → ChatGPT) は、かなの並びと対応づけて通す
+                let prevRid: UInt16 = node(st.node)?.rid ?? 0
                 if tpos < t.count, t[tpos].isASCII, t[tpos].isLetter {
-                    var te = tpos
-                    while te < t.count, t[te].isASCII, t[te].isLetter || t[te].isNumber { te += 1 }
-                    var pe = pos
-                    while pe < n, lat.chars[pe].isKana, pe - pos < 14 {
-                        pe += 1
-                        guard pe - pos >= 2 else { continue }
-                        let word = String(t[tpos..<te])
+                    var latinEnd = tpos
+                    while latinEnd < t.count, t[latinEnd].isASCII, t[latinEnd].isLetter || t[latinEnd].isNumber { latinEnd += 1 }
+                    let spelling = String(t[tpos..<latinEnd])
+                    var kanaEnd = pos
+                    while kanaEnd < n, lat.chars[kanaEnd].isKana, kanaEnd - pos < 14 {
+                        kanaEnd += 1
+                        guard kanaEnd - pos >= 2 else { continue }
                         let cost = st.cost + dictionary.connection(rid: prevRid, lid: unk) + 9000
-                        let q = extra.count
-                        extra.append(Node(start: pos, end: pe, lid: unk, rid: unk, wcost: 9000, kind: .text(word)))
-                        if let ex = table[pe][te] {
-                            if states[ex].cost > cost { states[ex] = State(cost: cost, node: -2 - q, from: si) }
-                        } else {
-                            states.append(State(cost: cost, node: -2 - q, from: si))
-                            table[pe][te] = states.count - 1
-                        }
+                        latinNodes.append(Node(start: pos, end: kanaEnd, lid: unk, rid: unk, wcost: 9000, kind: .text(spelling)))
+                        reach(readingEnd: kanaEnd, surfaceEnd: latinEnd, State(cost: cost, node: .latin(latinNodes.count - 1), previous: si))
                     }
                 }
                 for q in lat.starts[pos] {
-                    let node = lat.nodes[q]
+                    let next = lat.nodes[q]
                     let sc: [Character]
-                    if let c = surfCache[q] { sc = c } else { sc = Array(surface(node)); surfCache[q] = sc }
+                    if let c = surfCache[q] { sc = c } else { sc = Array(surface(next)); surfCache[q] = sc }
                     guard tpos + sc.count <= t.count, t[tpos..<(tpos + sc.count)].elementsEqual(sc) else { continue }
-                    let cost = st.cost + dictionary.connection(rid: prevRid, lid: node.lid) + node.wcost
-                    let key = tpos + sc.count
-                    if let ex = table[node.end][key] {
-                        if states[ex].cost > cost { states[ex] = State(cost: cost, node: q, from: si) }
-                    } else {
-                        states.append(State(cost: cost, node: q, from: si))
-                        table[node.end][key] = states.count - 1
-                    }
+                    let cost = st.cost + dictionary.connection(rid: prevRid, lid: next.lid) + next.wcost
+                    reach(readingEnd: next.end, surfaceEnd: tpos + sc.count, State(cost: cost, node: .lattice(q), previous: si))
                 }
             }
         }
-        guard let end = table[n][t.count] else { return nil }
+        guard let end = stateAt[n][t.count], let last = node(states[end].node) else { return nil }
         var path: [Node] = []
         var i = end
-        while i > 0 { path.append(node(states[i].node)); i = states[i].from }
-        let last = node(states[end].node)
+        while let current = node(states[i].node) { path.append(current); i = states[i].previous }
         return conversion(lat, path: path.reversed(), cost: states[end].cost + dictionary.connection(rid: last.rid, lid: 0))
     }
 
@@ -343,8 +344,8 @@ public final class Converter {
             Segment(reading: reading, surface: c.text, lid: c.segments.first!.lid, rid: c.segments.last!.rid,
                     cost: c.cost, learned: c.segments.contains(where: \.learned))
         }
-        let nbest = convert(reading, nbest: 10)
-        if let first = nbest.first { push(merged(first)) }
+        let conversions = convert(reading, nbest: 10)
+        if let best = conversions.first { push(merged(best)) }
         var words: [Segment] = []
         if let userModel {
             for (w, cost) in userModel.learnedWords(reading: reading) {
@@ -356,13 +357,9 @@ public final class Converter {
             words.append(Segment(reading: reading, surface: dictionary.surface(of: entry), lid: entry.lid, rid: entry.rid, cost: Int32(entry.cost)))
         }
         words.sort { $0.cost < $1.cost }
-        // 単語として引けるものを先に、複合的な変換を後に
-        var rest = nbest.dropFirst().map(merged)
-        let head = rest.prefix(3)
-        rest = Array(rest.dropFirst(3))
-        head.forEach(push)
+        conversions.dropFirst().prefix(3).map(merged).forEach(push)
         words.forEach(push)
-        rest.forEach(push)
+        conversions.dropFirst(4).map(merged).forEach(push)
         let unk = dictionary.unknownId
         push(Segment(reading: reading, surface: reading, lid: unk, rid: unk, cost: 8000))
         push(Segment(reading: reading, surface: reading.katakana, lid: unk, rid: unk, cost: 8000))
