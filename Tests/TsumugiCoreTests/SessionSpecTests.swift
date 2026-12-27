@@ -1,31 +1,41 @@
 import XCTest
 @testable import TsumugiCore
 
-/// Lean のモデル (spec/TsumugiSpec/Session.lean) と Session の実装を突き合わせる。
-/// 変換の結果は辞書と学習に依るので、読みの上で見える振る舞いだけを比べる: 状態、見えている文節の読み、
-/// キーを受け取ったか、確定した読み。期待値は `make spec` で spec/vectors/session.json に書き出す。
 final class SessionSpecTests: XCTestCase {
     struct Vectors: Decodable {
         struct Case: Decodable {
             var ops: [String]
-            /// [状態, 見えている読み, 受け取ったか, 確定した読み (なければ null)]
-            var states: [[Value]]
+            var states: [Observation]
         }
         var cases: [Case]
     }
 
-    enum Value: Decodable, Equatable, CustomStringConvertible {
-        case text(String), flag(Bool), none
-        init(from decoder: Decoder) throws {
-            let c = try decoder.singleValueContainer()
-            if c.decodeNil() { self = .none } else if let b = try? c.decode(Bool.self) { self = .flag(b) } else { self = .text(try c.decode(String.self)) }
+    struct Observation: Decodable, Equatable, CustomStringConvertible {
+        var mode: String
+        var visibleReading: String
+        var handled: Bool
+        var committedReading: String?
+
+        init(mode: String, visibleReading: String, handled: Bool, committedReading: String?) {
+            self.mode = mode
+            self.visibleReading = visibleReading
+            self.handled = handled
+            self.committedReading = committedReading
         }
-        var description: String {
-            switch self {
-            case .text(let s): return "\"\(s)\""
-            case .flag(let b): return "\(b)"
-            case .none: return "null"
+
+        init(from decoder: Decoder) throws {
+            var c = try decoder.unkeyedContainer()
+            mode = try c.decode(String.self)
+            visibleReading = try c.decode(String.self)
+            handled = try c.decode(Bool.self)
+            committedReading = try c.decodeNil() ? nil : c.decode(String.self)
+            guard c.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: c, debugDescription: "状態は [状態, 見えている読み, 受け取ったか, 確定した読み] の 4 要素")
             }
+        }
+
+        var description: String {
+            "[\"\(mode)\", \"\(visibleReading)\", \(handled), \(committedReading.map { "\"\($0)\"" } ?? "null")]"
         }
     }
 
@@ -38,7 +48,7 @@ final class SessionSpecTests: XCTestCase {
     func testSessionMatchesModel() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let dict = try XCTUnwrap(try? SystemDictionary(url: root.appendingPathComponent("build/system.dict")), "build/system.dict がありません")
-        let data = try Data(contentsOf: root.appendingPathComponent("spec/vectors/session.json"))
+        let data = try XCTUnwrap(try? Data(contentsOf: root.appendingPathComponent("spec/vectors/session.json")), "spec/vectors/session.json がありません (`make spec` で書き出す)")
         let vectors = try JSONDecoder().decode(Vectors.self, from: data)
         var failures = 0
         for (n, t) in vectors.cases.enumerated() {
@@ -57,7 +67,7 @@ final class SessionSpecTests: XCTestCase {
                 default: handled = session.handle(Self.keys[op] ?? .char(Character(op)))
                 }
                 let v = session.specView
-                let got: [Value] = [.text(v.mode), .text(v.reading), .flag(handled), committed ? .text(session.lastCommittedReading) : .none]
+                let got = Observation(mode: v.mode, visibleReading: v.reading, handled: handled, committedReading: committed ? session.lastCommittedReading : nil)
                 if got != t.states[i] {
                     failures += 1
                     XCTFail("#\(n) \(t.ops[...i].joined(separator: " ")): Swift \(got) / Lean \(t.states[i])")

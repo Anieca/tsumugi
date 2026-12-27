@@ -1,8 +1,6 @@
 import XCTest
 @testable import TsumugiCore
 
-/// Lean のモデル (spec/) と Composer の実装を突き合わせる。
-/// 期待値は `make spec` で spec/vectors/composer.json に書き出す。モデルの性質は spec/TsumugiSpec/Proofs.lean で証明している。
 final class ComposerSpecTests: XCTestCase {
     struct Vectors: Decodable {
         struct Case: Decodable {
@@ -21,12 +19,12 @@ final class ComposerSpecTests: XCTestCase {
     }()
 
     func testTableMatchesModel() throws {
-        let v = try XCTUnwrap(Self.vectors, "spec/vectors/composer.json を読めません")
+        let v = try XCTUnwrap(Self.vectors, "spec/vectors/composer.json を読めません (`make spec` で書き出す)")
         XCTAssertEqual(RomajiTable.table, v.table)
     }
 
     func testComposerMatchesModel() throws {
-        let v = try XCTUnwrap(Self.vectors, "spec/vectors/composer.json を読めません")
+        let v = try XCTUnwrap(Self.vectors, "spec/vectors/composer.json を読めません (`make spec` で書き出す)")
         var failures = 0
         for (n, t) in v.cases.enumerated() {
             var c = Composer()

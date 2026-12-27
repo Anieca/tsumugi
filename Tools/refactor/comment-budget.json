@@ -1,6 +1,4 @@
 {
  "Sources/TsumugiLLM/LlamaRunner.swift": 2,
- "Sources/TsumugiLLM/ZenzModel.swift": 3,
- "Tests/TsumugiCoreTests/ComposerSpecTests.swift": 2,
- "Tests/TsumugiCoreTests/SessionSpecTests.swift": 4
+ "Sources/TsumugiLLM/ZenzModel.swift": 3
 }
