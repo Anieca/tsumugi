@@ -1,18 +1,21 @@
 #!/bin/sh
-# GitHub Actions の CI (.github/workflows/ci.yml) がそのコミットで通っているか: sh scripts/ci-status.sh [--wait] [<コミット>]
-#   コミットを省くと origin/main の先頭。--wait を付けると、終わるまで待つ (始まっていなければ始まるのを 5 分まで待つ)。
-#   --wait では、macOS のジョブがランナー不足で取り消されたときも、Retry ワークフローの流し直しが終わるまで待つ。
-#   終了コード: 0 成功 / 1 失敗 / 2 実行中 / 3 未実行 / 4 取得失敗 / 5 キャンセルなど
-# 作業の最初 (daily-precheck.sh) と、版を出すとき (release.sh) に使う。赤なら、ほかの作業より先にそれを直す (CLAUDE.md)。
 set -u
 cd "$(dirname "$0")/.."
+SUCCESS=0 FAILURE=1 RUNNING=2 NOT_STARTED=3 UNREACHABLE=4 OTHER=5
+START_WAIT=300 MAX_WAIT=7200
 WAIT=0
-[ "${1:-}" = "--wait" ] && { WAIT=1; shift; }
+case "${1:-}" in
+  --wait) WAIT=1; shift ;;
+  -h|--help)
+    echo "使い方: sh scripts/ci-status.sh [--wait] [<コミット>]  (コミットを省くと origin/main の先頭)"
+    echo "終了コード: $SUCCESS 成功 / $FAILURE 失敗 / $RUNNING 実行中 / $NOT_STARTED 未実行 / $UNREACHABLE 取得失敗 / $OTHER キャンセルなど"
+    exit 0 ;;
+esac
 if [ -n "${1:-}" ]; then
-  SHA=$(git rev-parse "$1") || exit 4
+  SHA=$(git rev-parse "$1") || exit $UNREACHABLE
 else
-  git fetch -q origin main || exit 4
-  SHA=$(git rev-parse origin/main) || exit 4
+  git fetch -q origin main || exit $UNREACHABLE
+  SHA=$(git rev-parse origin/main) || exit $UNREACHABLE
 fi
 REPO=$(git remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')
 
@@ -24,25 +27,26 @@ status() {
 start=$(date +%s)
 while :; do
   s=$(status) || s=""
-  [ -n "$s" ] || { echo "CI の結果を取得できません。ネットワーク接続と gh の認証状態を確認してください。"; exit 4; }
+  [ -n "$s" ] || { echo "CI の結果を取得できません。ネットワーク接続と gh の認証状態を確認してください。"; exit $UNREACHABLE; }
   set -- $s
   short=$(printf %.7s "$SHA")
   case "$1" in
-    none) code=3; msg="$short の CI はまだない" ;;
+    none) code=$NOT_STARTED; msg="$short の CI はまだない" ;;
     completed)
       case "$2" in
-        success) code=0 ;;
-        failure) code=1 ;;
-        *) code=5 ;;
+        success) code=$SUCCESS ;;
+        failure) code=$FAILURE ;;
+        *) code=$OTHER ;;
       esac
       msg="$short の CI 結果 ($2): $3"
-      if [ "$code" = 1 ] && [ "$WAIT" = 1 ] && python3 -B Tools/release/ci_runs.py waiting "${4:-}" 2>/dev/null; then
-        code=2; msg="$short の CI はランナー不足で取り消され、流し直しを待っている: $3"
+      if [ "$code" = $FAILURE ] && [ "$WAIT" = 1 ] && python3 -B Tools/release/ci_runs.py waiting "${4:-}" 2>/dev/null; then
+        code=$RUNNING; msg="$short の CI はランナー不足で取り消され、流し直しを待っている: $3"
       fi ;;
-    *) code=2; msg="$short の CI は走っている ($1): $3" ;;
+    *) code=$RUNNING; msg="$short の CI は走っている ($1): $3" ;;
   esac
   elapsed=$(( $(date +%s) - start ))
-  if [ "$WAIT" = 0 ] || { [ "$code" != 2 ] && [ "$code" != 3 ]; } || { [ "$code" = 3 ] && [ "$elapsed" -gt 300 ]; } || [ "$elapsed" -gt 7200 ]; then
+  if [ "$WAIT" = 0 ] || { [ "$code" != $RUNNING ] && [ "$code" != $NOT_STARTED ]; } \
+     || { [ "$code" = $NOT_STARTED ] && [ "$elapsed" -gt $START_WAIT ]; } || [ "$elapsed" -gt $MAX_WAIT ]; then
     echo "$msg"; exit "$code"
   fi
   sleep 20

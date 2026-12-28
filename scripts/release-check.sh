@@ -1,11 +1,4 @@
 #!/bin/sh
-# リリースしてよいかの検査。すべて通ったら build/release-check/passed に指紋を書く (Stop フックとリリースの手順が見る)。
-#   テスト → Lean の証明と期待値 → コメントの数 → 公開の検査 → CLI のビルド → 打鍵シナリオ → 前の版との候補の比較 → 速さ
-# 結果は build/release-check/report.md。
-#   sh scripts/release-check.sh                 すべて (リリースの前に、この Mac で)
-#   sh scripts/release-check.sh --ci            CI (macOS) で回す分: 持ち主の Mac の入力ログと、前の版との比べ方の判断に頼らないもの
-#   sh scripts/release-check.sh --only lean     名前を挙げた検査だけ (空白区切り、CI の Lean のジョブが使う)
-# CI の検査はこのスクリプトを呼ぶだけにして、手元と CI で中身がずれないようにする。
 set -e
 cd "$(dirname "$0")/.."
 ALL="test lean comments guard cli scenarios compare speed retype"
@@ -14,7 +7,10 @@ case "${1:-}" in
   "") STEPS=$ALL ;;
   --ci) STEPS=$CI_STEPS ;;
   --only) shift; STEPS="$*" ;;
-  *) echo "使い方: sh scripts/release-check.sh [--ci | --only <検査>...]  検査: $ALL"; exit 2 ;;
+  *) echo "使い方: sh scripts/release-check.sh [--ci | --only <検査>...]  結果は build/release-check/report.md"
+     echo "  引数なし: すべての検査 ($ALL)。通ると build/release-check/passed に指紋を書き、release.sh と Stop フックが見る"
+     echo "  --ci: 持ち主の Mac の入力ログと、前の版との比べ方の判断に頼らない検査 ($CI_STEPS)"
+     echo "  --only: 名前を挙げた検査だけ"; exit 2 ;;
 esac
 for s in $STEPS; do
   case " $ALL " in *" $s "*) ;; *) echo "知らない検査: $s (検査: $ALL)"; exit 2 ;; esac
@@ -32,6 +28,7 @@ if wants test; then
   step "テスト"
   python3 -B Tools/release/test_notes.py
   python3 -B Tools/release/test_ci_runs.py
+  sh Tools/release/test-ci-status.sh
   sh Tools/daily/test-precheck.sh > "$OUT/precheck.log" || { cat "$OUT/precheck.log"; exit 1; }
   swift test 2>&1 | tee "$OUT/test.log" | grep -E "error:|Executed [0-9]+ tests" | tail -3
   grep -q "with 0 failures" "$OUT/test.log" && ! grep -q "error:" "$OUT/test.log" || {
