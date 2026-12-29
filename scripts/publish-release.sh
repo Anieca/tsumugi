@@ -1,9 +1,8 @@
 #!/bin/sh
-# 版のコミットからタグと GitHub Release を作る: sh scripts/publish-release.sh <コミット>
-#   GitHub Actions の Release ワークフロー (.github/workflows/release.yml) が、CI が緑になったコミットで呼ぶ。手では呼ばない。
-#   件名が「v<版>」で Info.plist の版と同じコミットだけを版とみなす。タグがもうあれば何もしない。
 set -eu
 cd "$(dirname "$0")/.."
+[ $# = 1 ] || { echo "使い方: sh scripts/publish-release.sh <コミット>  (Release と Retry のワークフローが、CI が緑になったコミットで呼ぶ)"
+  echo "  件名が「v<版>」で Info.plist の版と同じコミットだけ、タグと GitHub Release を作る。もうあるものは作らない"; exit 2; }
 SHA=$(git rev-parse "$1")
 REPO=${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')}
 SUBJECT=$(git log -1 --format=%s "$SHA")

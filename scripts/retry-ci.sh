@@ -1,10 +1,8 @@
 #!/bin/sh
-# ランナー不足で取り消された CI のジョブを流し直す: sh scripts/retry-ci.sh <CI の run id>
-#   GitHub Actions の Retry ワークフロー (.github/workflows/retry.yml) が呼ぶ。手では呼ばない。
-#   最後の試行が緑なら GITHUB_OUTPUT に green=true を書く。ワークフローはそれを見て publish-release.sh を呼ぶ
-#   (流し直しは GITHUB_TOKEN で行うので、その完了では Release ワークフローが動かないことがある)。
 set -eu
 cd "$(dirname "$0")/.."
+[ $# = 1 ] || { echo "使い方: sh scripts/retry-ci.sh <CI の run id>  (Retry ワークフローが呼ぶ)"
+  echo "  ランナー不足で取り消されたジョブを流し直し、最後の試行が緑なら GITHUB_OUTPUT に green=true を書く"; exit 2; }
 RUN=$1
 REPO=${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')}
 field() { gh api "repos/$REPO/actions/runs/$RUN" --jq "$1"; }

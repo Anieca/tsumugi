@@ -2,7 +2,7 @@ name: Retry
 
 # main の CI で macOS のジョブにランナーが付かず取り消されたとき (GitHub 側の不足)、そのジョブだけ流し直す。
 # 判定は Tools/release/ci_runs.py。コードで落ちたジョブや手で取り消したジョブは流し直さない。
-# 流し直して緑になった版のコミットは、ここでタグと GitHub Release を作る (版の番号を飛ばさない)。
+# 外部: GITHUB_TOKEN で流し直した CI の完了では Release ワークフローが動かないので、緑になった版のコミットはここで publish-release.sh を呼ぶ。
 on:
   workflow_run:
     workflows: [CI]
