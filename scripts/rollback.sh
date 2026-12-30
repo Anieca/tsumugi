@@ -1,11 +1,14 @@
 #!/bin/sh
-# 前の版に戻す: sh scripts/rollback.sh <版>   (例: sh scripts/rollback.sh 0.8.0)
-# その版のタグから入力メソッドを作り直して入れ直す (この Mac の入力メソッドだけを戻す。学習内容はそのまま)。
-# 公開した版そのものを取り下げるときは、別に git revert して新しい版を出す。
 set -e
 cd "$(dirname "$0")/.."
-V="$1"
-[ -n "$V" ] || { echo "使い方: sh scripts/rollback.sh <版>"; git tag --sort=-v:refname | head -5; exit 2; }
+V="${1:-}"
+case "$V" in
+  ""|-h|--help)
+    echo "使い方: sh scripts/rollback.sh <版>   (例: sh scripts/rollback.sh 0.8.0。v は付けない)"
+    echo "  その版のタグから入力メソッドを作り直し、この Mac に入れ直す。学習内容はそのまま。"
+    echo "  公開した版そのものを取り下げるときは、git revert して新しい版を出す。"
+    echo "最近の版:"; git tag --sort=-v:refname | head -5; exit 2 ;;
+esac
 git rev-parse -q --verify "refs/tags/v$V" >/dev/null || { echo "タグ v$V がない"; exit 1; }
 D="build/rollback/v$V"
 if [ ! -d "$D" ]; then

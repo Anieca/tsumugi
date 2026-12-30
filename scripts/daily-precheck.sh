@@ -18,7 +18,7 @@ case "$ci" in
   *) echo "CI の成功を確認できないため、日次処理を中止します"; exit 3 ;;
 esac
 TAG=$(git describe --tags --abbrev=0) || exit 3
-if [ -n "$(git log --oneline "$TAG"..HEAD -- Sources Tests spec Tools scripts Makefile Package.swift)" ]; then
+if [ -n "$(git log --oneline "$TAG"..HEAD -- $(sh scripts/tree-hash.sh --paths))" ]; then
   echo "$TAG のあとに、まだ出していない変更があるので何もしない"; exit 3
 fi
 
