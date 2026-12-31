@@ -32,6 +32,7 @@ if wants test; then
   sh Tools/release/test-publish.sh
   sh Tools/release/test-fingerprint.sh
   sh Tools/daily/test-precheck.sh > "$OUT/precheck.log" || { cat "$OUT/precheck.log"; exit 1; }
+  sh Tools/daily/test-daily.sh
   swift test 2>&1 | tee "$OUT/test.log" | grep -E "error:|Executed [0-9]+ tests" | tail -3
   grep -q "with 0 failures" "$OUT/test.log" && ! grep -q "error:" "$OUT/test.log" || {
     echo "- ✗ テストが落ちた ($OUT/test.log)" >> "$OUT/report.md"; grep -E "error:" "$OUT/test.log" | sort -u | head -20; exit 1; }

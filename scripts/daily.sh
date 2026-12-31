@@ -1,8 +1,19 @@
 #!/bin/sh
-# 毎日の自走を、この Mac の claude CLI で手で回す: sh scripts/daily.sh   (ふだんは作業セッションが同じ手順を回す。CLAUDE.md)
-# 集計に変化がある場合だけ、修正前後の成績を比較する。
-# ログは ~/Library/Logs/tsumugi-daily/。同時に 1 つしか動かない。前回の変更がまだ出ていなければ何もしない。
 set -u
+usage() {
+  echo "使い方: sh scripts/daily.sh"
+  echo "  日次処理 (CLAUDE.md の「日次処理」) を、この Mac の claude CLI で手で回す。ふだんは作業セッションが同じ手順を回す"
+  echo "  事前チェック (scripts/daily-precheck.sh) が 0 なら Tools/daily/prompt.md を、4 なら CI の修正を claude -p に渡す。ほかの終了コードでは何もしない"
+  echo "  ログは ~/Library/Logs/tsumugi-daily/。同時に 1 つしか動かない"
+  echo "  キーチェーンに長く使えるトークンがあれば使う。作り方: claude setup-token のあと"
+  echo "    security add-generic-password -s tsumugi-daily-claude -a \"\$USER\" -w"
+  echo "  なければ claude のログインを使う"
+}
+case "${1:-}" in
+  "") ;;
+  --help|-h) usage; exit 0 ;;
+  *) usage; exit 2 ;;
+esac
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 LOGDIR="$HOME/Library/Logs/tsumugi-daily"
 mkdir -p "$LOGDIR"
@@ -19,8 +30,6 @@ echo "== $(date) 開始 ($REPO)"
 sh scripts/daily-precheck.sh; pre=$?
 [ "$pre" = 0 ] || [ "$pre" = 4 ] || exit 0
 
-# 長く使えるトークンをキーチェーンに置いてあれば使う (claude setup-token で作り、
-# security add-generic-password -s tsumugi-daily-claude -a "$USER" -w で保存する)。なければ claude のログインを使う
 token=$(security find-generic-password -s tsumugi-daily-claude -a "$USER" -w 2>/dev/null || true)
 [ -n "$token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$token"
 
@@ -40,7 +49,7 @@ claude -p "$task" \
   --output-format text
 status=$?
 if [ "$status" != 0 ]; then
-  echo "claude が失敗した。ログインが切れているなら、ターミナルで claude を開いて /login するか、上のトークンを置き直す"
+  echo "claude が失敗した。ログインが切れているなら、ターミナルで claude を開いて /login するか、トークンを置き直す (sh scripts/daily.sh --help)"
 elif [ "$pre" = 0 ]; then
   sh scripts/daily-precheck.sh --done
 fi
