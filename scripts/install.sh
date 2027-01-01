@@ -1,7 +1,17 @@
 #!/bin/sh
-# build/Tsumugi.app を ~/Library/Input Methods に入れ、入力ソースとして登録・有効化する。
 set -e
+usage() {
+  echo "使い方: sh scripts/install.sh"
+  echo "  build/Tsumugi.app (make app で作る) を ~/Library/Input Methods に入れ、入力ソースとして登録・有効化する"
+  echo "  前の Tsumugi.app は置き換える。学習内容はそのまま"
+}
+case "${1:-}" in
+  "") ;;
+  --help|-h) usage; exit 0 ;;
+  *) usage; exit 2 ;;
+esac
 cd "$(dirname "$0")/.."
+[ -x build/Tsumugi.app/Contents/MacOS/TsumugiIME ] || { echo "build/Tsumugi.app がありません。先に make app を実行してください。" >&2; exit 1; }
 DEST="$HOME/Library/Input Methods"
 mkdir -p "$DEST"
 pkill -x TsumugiIME 2>/dev/null || true
