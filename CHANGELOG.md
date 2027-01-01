@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.15.22] - 2027-01-01
+
+- インストールと削除のスクリプト (install.sh・scripts/install.sh・scripts/uninstall.sh) の説明を、コメントから使い方の表示 (`--help`) とテストに移した。
+- scripts/uninstall.sh は、知らない引数 (`--purg` などの打ち間違い) では何も消さずに使い方を出して終わるようになった。これまでは引数を無視して Tsumugi.app を削除していた。
+- scripts/install.sh は、build/Tsumugi.app がないときに入っている Tsumugi.app を消さず、`make app` を案内して終わるようになった。これまでは先に削除してからコピーに失敗していた。
+
+### 判断
+
+- 定期リファクタリング。Swift の残り 5 件のコメントは LLM の推論 (変換の中身) にあり、クラウドでは確かめられないため今回も触らず、前回の続きとして利用者が実行するインストールと削除のスクリプト 3 本に移った。3 本のコメント行を 14 行から 0 行にした。Swift のコメントは 5 件のまま。
+- install.sh の先頭の使い方と環境変数 (`TSUMUGI_DIR`・`TSUMUGI_REF`) の説明は `--help` に移した (`curl ... | sh -s -- --help` でも読める)。「前提の確認」「ソースの取得」「ビルドとインストール」の区切りのコメントは、`check_prerequisites`・`fetch_source`・`build_and_install` の関数名にした。処理の順と中身は変えていない。
+- install.sh の前提 (macOS・Apple Silicon・macOS 13 以降・Xcode・swift・cmake・空き 2GB) を、新しいテスト (Tools/release/test-install.sh) で 1 つずつ確かめる。どれかを満たさなければ理由を出して止まり、ソースを取りにいかないこと、cmake がなく Homebrew があれば Homebrew で入れることも確かめる。uname・sw_vers・df・git などは差し替え、ネットワークは使わない。
+- scripts/install.sh の「前の Tsumugi.app を置き換える」「動いている入力メソッドを止める」「入力ソースとして登録する」と、scripts/uninstall.sh の「入力メニューから外して削除する」「学習内容は `--purge` のときだけ消す」「入っていなくても失敗しない」も同じテストで確かめる。HOME は一時ディレクトリにし、TsumugiIME と pkill は差し替える。
+- テストを書く途中で、uninstall.sh が知らない引数を無視して削除を進めることと、install.sh が build/Tsumugi.app のないときに入っている版を先に消すことに気づいたので、どちらも止まるようにした。利用者から見ると失敗の仕方が安全になるだけなので patch とした。
+- テストが壊れた実装で落ちることは、判定を 1 つずつ壊した 17 通りの版で確かめた。新しいテストは release-check の「テスト」に入れたので CI でも回る。
+- 入力の仕様 (Lean の性質と打鍵シナリオ) は変えていない。判断の文書は前回から増えていないため、比較は行っていない。
+- 変換の中身は変わらないため、クラウドから `--cloud` で公開した。
+
 ## [0.15.21] - 2026-12-31
 
 - 利用者から見た動作は変わらない。日次処理の事前チェック (scripts/daily-precheck.sh) と、日次処理を手で回すスクリプト (scripts/daily.sh) の説明を、コメントから名前・使い方の表示・テストに移した。
